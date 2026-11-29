@@ -107,3 +107,19 @@ _Avoid_: Hot folder, inbox, drop folder
 **Update notice**:
 A quiet, non-modal note that a newer published version exists: a pill in the Operator view's header beside Import in Edit mode, and a note in Preferences. It links to the release page; the Operator installs by hand. It never appears in Run mode or on the Output, and the Operator can skip a version to silence it until a newer one appears.
 _Avoid_: Auto-update, update prompt, upgrade dialog
+
+**Peer**:
+Another NeoPrompter running on the same local network, found automatically and listed in Preferences, Network. Finding a Peer only shows it exists; it does not connect to it.
+_Avoid_: Node, device, client, instance
+
+**Computer name**:
+The name a NeoPrompter goes by on the network, shown to other Peers. It starts as the computer's own name and the Operator can change it in Preferences, Network.
+_Avoid_: Hostname, device name, instance name
+
+**Master**:
+A NeoPrompter whose reading position other NeoPrompters follow. A role a Peer can take on in a future follow feature; finding Peers gives no one this role.
+_Avoid_: Leader, host, server
+
+**Slave**:
+A NeoPrompter that follows a Master's reading position. A role a Peer can take on in a future follow feature; finding Peers gives no one this role.
+_Avoid_: Follower, client, mirror
