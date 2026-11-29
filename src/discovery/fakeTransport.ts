@@ -6,6 +6,7 @@ export interface FakeTransport extends DiscoveryTransport {
   withdrawals: number;
   requeries: number;
   closed: boolean;
+  browses: number;
   hear(peer: SeenPeer): void;
   hearGoodbye(id: string): void;
   fail(reason: string): void;
@@ -18,6 +19,7 @@ export function createFakeTransport(): FakeTransport {
     withdrawals: 0,
     requeries: 0,
     closed: false,
+    browses: 0,
     async announce(a) {
       t.announced.push(a);
     },
@@ -26,6 +28,8 @@ export function createFakeTransport(): FakeTransport {
     },
     browse(l) {
       listener = l;
+      t.browses += 1;
+      t.closed = false;
     },
     requery() {
       t.requeries += 1;

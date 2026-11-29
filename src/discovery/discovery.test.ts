@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { createFakeClock } from '../core/clock';
-import { createDiscovery } from './index';
+import {
+  createDiscovery,
+  createMemoryDiscoverySettingsStore,
+  MAX_COMPUTER_NAME,
+  type DiscoverySettings,
+} from './index';
 import { createFakeTransport } from './fakeTransport';
 
 const FOH = {
@@ -12,17 +17,19 @@ const FOH = {
   addresses: ['192.168.1.20'],
 };
 
-function setup() {
+function setup(saved?: Partial<DiscoverySettings>) {
   const transport = createFakeTransport();
   const clock = createFakeClock();
+  const store = createMemoryDiscoverySettingsStore(saved);
   const discovery = createDiscovery({
     transport,
     clock,
     id: 'me',
-    name: 'Booth',
+    defaultName: 'Booth',
     version: '0.4.3',
+    store,
   });
-  return { transport, clock, discovery };
+  return { transport, clock, discovery, store };
 }
 
 describe('Peer discovery', () => {
@@ -80,6 +87,7 @@ describe('Peer discovery', () => {
   describe('announcing', () => {
     it('announces this NeoPrompter by name, port, version and whether a token is set', async () => {
       const { transport, discovery } = setup();
+      await discovery.start();
       await discovery.announce({ port: 4780, auth: true });
       expect(transport.announced).toEqual([
         { id: 'me', name: 'Booth', port: 4780, version: '0.4.3', auth: true },
@@ -88,6 +96,7 @@ describe('Peer discovery', () => {
 
     it('says nothing new when asked to announce the same thing again', async () => {
       const { transport, discovery } = setup();
+      await discovery.start();
       await discovery.announce({ port: 4780, auth: false });
       await discovery.announce({ port: 4780, auth: false });
       expect(transport.announced).toHaveLength(1);
@@ -96,6 +105,7 @@ describe('Peer discovery', () => {
 
     it('sends a goodbye for the old announcement, then announces the new port', async () => {
       const { transport, discovery } = setup();
+      await discovery.start();
       await discovery.announce({ port: 4780, auth: false });
       await discovery.announce({ port: 4781, auth: false });
       expect(transport.withdrawals).toBe(1);
@@ -104,6 +114,7 @@ describe('Peer discovery', () => {
 
     it('follows the token being set', async () => {
       const { transport, discovery } = setup();
+      await discovery.start();
       await discovery.announce({ port: 4780, auth: false });
       await discovery.announce({ port: 4780, auth: true });
       expect(transport.announced.map((a) => a.auth)).toEqual([false, true]);
@@ -111,6 +122,7 @@ describe('Peer discovery', () => {
 
     it('sends a goodbye when the API stops', async () => {
       const { transport, discovery } = setup();
+      await discovery.start();
       await discovery.announce({ port: 4780, auth: false });
       await discovery.withdraw();
       await discovery.withdraw();
@@ -119,6 +131,7 @@ describe('Peer discovery', () => {
 
     it('says goodbye before closing when it stops', async () => {
       const { transport, discovery } = setup();
+      await discovery.start();
       await discovery.announce({ port: 4780, auth: false });
       await discovery.stop();
       expect(transport.withdrawals).toBe(1);
@@ -158,6 +171,122 @@ describe('Peer discovery', () => {
         discovery.tick();
       }
       expect(discovery.getView().peers).toHaveLength(1);
+    });
+  });
+
+  describe('settings', () => {
+    it('is on by default and goes by the computer name', () => {
+      const { discovery } = setup();
+      expect(discovery.getView()).toMatchObject({
+        enabled: true,
+        name: '',
+        self: 'Booth',
+        defaultName: 'Booth',
+      });
+    });
+
+    it('loads a saved name and a saved off state', () => {
+      const { transport, discovery } = setup({ enabled: false, name: 'FOH' });
+      discovery.start();
+      expect(discovery.getView()).toMatchObject({ enabled: false, name: 'FOH', self: 'FOH' });
+      expect(transport.browses).toBe(0);
+    });
+
+    it('trims a Computer name, and a blank one goes back to the computer name', async () => {
+      const { discovery } = setup();
+      expect((await discovery.apply({ name: '  Stage left  ' })).self).toBe('Stage left');
+      expect((await discovery.apply({ name: '   ' })).self).toBe('Booth');
+    });
+
+    it('caps the length of a Computer name', async () => {
+      const { discovery } = setup();
+      const view = await discovery.apply({ name: 'x'.repeat(MAX_COMPUTER_NAME + 20) });
+      expect(view.self).toHaveLength(MAX_COMPUTER_NAME);
+    });
+
+    it('saves what it was given', async () => {
+      const { discovery, store } = setup();
+      await discovery.apply({ name: 'FOH', enabled: false });
+      expect(store.load()).toEqual({ enabled: false, name: 'FOH' });
+    });
+
+    it('announces under a new name after a goodbye for the old one', async () => {
+      const { transport, discovery } = setup();
+      discovery.start();
+      await discovery.announce({ port: 4780, auth: false });
+      await discovery.apply({ name: 'FOH' });
+      expect(transport.withdrawals).toBe(1);
+      expect(transport.announced.map((a) => a.name)).toEqual(['Booth', 'FOH']);
+    });
+
+    it('says nothing new when the name did not change', async () => {
+      const { transport, discovery } = setup();
+      discovery.start();
+      await discovery.announce({ port: 4780, auth: false });
+      await discovery.apply({ name: '' });
+      expect(transport.announced).toHaveLength(1);
+      expect(transport.withdrawals).toBe(0);
+    });
+  });
+
+  describe('switched off', () => {
+    async function running() {
+      const s = setup();
+      s.discovery.start();
+      await s.discovery.announce({ port: 4780, auth: true });
+      s.transport.hear(FOH);
+      return s;
+    }
+
+    it('says goodbye, stops listening and forgets the Peers', async () => {
+      const { transport, discovery } = await running();
+      const view = await discovery.apply({ enabled: false });
+      expect(transport.withdrawals).toBe(1);
+      expect(transport.closed).toBe(true);
+      expect(view.peers).toEqual([]);
+    });
+
+    it('sends and asks for nothing at all', async () => {
+      const { transport, clock, discovery } = await running();
+      await discovery.apply({ enabled: false });
+      const quiet = { ...transport, announced: [...transport.announced] };
+      clock.advance(60_000);
+      discovery.tick();
+      await discovery.announce({ port: 4781, auth: false });
+      await discovery.apply({ name: 'FOH' });
+      expect(transport.requeries).toBe(quiet.requeries);
+      expect(transport.announced).toEqual(quiet.announced);
+      expect(transport.browses).toBe(1);
+    });
+
+    it('does not announce or listen when it starts off', async () => {
+      const { transport, discovery } = setup({ enabled: false });
+      discovery.start();
+      await discovery.announce({ port: 4780, auth: false });
+      expect(transport.announced).toEqual([]);
+      expect(transport.browses).toBe(0);
+    });
+
+    it('announces the latest port and name again when switched back on', async () => {
+      const { transport, discovery } = await running();
+      await discovery.apply({ enabled: false });
+      await discovery.announce({ port: 4781, auth: false });
+      await discovery.apply({ name: 'FOH', enabled: true });
+      expect(transport.browses).toBe(2);
+      expect(transport.announced.at(-1)).toEqual({
+        id: 'me',
+        name: 'FOH',
+        port: 4781,
+        version: '0.4.3',
+        auth: false,
+      });
+    });
+
+    it('says nothing when switched off and the API stops', async () => {
+      const { transport, discovery } = await running();
+      await discovery.apply({ enabled: false });
+      await discovery.withdraw();
+      expect(transport.withdrawals).toBe(1);
     });
   });
 });

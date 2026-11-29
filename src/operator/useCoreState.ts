@@ -14,7 +14,7 @@ import type {
 import type { UiAction } from '../window-host';
 import type { WatchedFolderView } from '../watched-folder';
 import type { UpdateView } from '../updates';
-import type { DiscoveryView } from '../discovery';
+import type { DiscoverySettings, DiscoveryView } from '../discovery';
 
 /** What an Import tells the Operator; `ok: false` says plainly why the file could not be imported. */
 export interface ImportOutcome {
@@ -65,6 +65,7 @@ export interface PreferencesBridge extends CoreBridge {
   resetKeys(): Promise<KeyBindingsView>;
   setApiSettings(settings: ApiSettings): Promise<ApiView>;
   getPeersView(): Promise<DiscoveryView>;
+  setDiscoverySettings(change: Partial<DiscoverySettings>): Promise<DiscoveryView>;
   getQuickMessages(): Promise<QuickMessage[]>;
   setQuickMessages(messages: QuickMessage[]): Promise<QuickMessage[]>;
   getVersion(): Promise<string>;

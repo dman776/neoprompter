@@ -23,6 +23,7 @@ import { createFileUpdateStore } from './fileUpdateStore';
 import { fetchLatestRelease } from './githubReleases';
 import { createUpdateService } from '../updates';
 import { createFileApiSettingsStore } from './fileApiSettingsStore';
+import { createFileDiscoverySettingsStore } from './fileDiscoverySettingsStore';
 import { createFileButtonMappingStore } from './fileButtonMappingStore';
 import {
   createInputService,
@@ -463,15 +464,19 @@ app.whenReady().then(() => {
     transport: createBonjourTransport({ hostname: computerName }),
     clock: systemClock,
     id: randomUUID(),
-    name: computerName,
+    defaultName: computerName,
     version: app.getVersion(),
+    store: createFileDiscoverySettingsStore(
+      path.join(app.getPath('userData'), 'discovery-settings.json'),
+    ),
   });
   const discoveryOn = !process.env.NEOPROMPTER_NO_DISCOVERY;
   if (discoveryOn) {
-    discovery.start();
+    void discovery.start();
     setInterval(() => discovery.tick(), DEFAULT_REQUERY_MS);
   }
   ipcMain.handle(IPC.peersGet, () => discovery.getView());
+  ipcMain.handle(IPC.peersSet, (_e, change) => discovery.apply(change ?? {}));
 
   const api = createApiController(
     core,

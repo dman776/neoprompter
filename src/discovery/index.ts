@@ -43,10 +43,24 @@ export interface PeerView {
 }
 
 export interface DiscoveryView {
-  /** This computer's name, as Peers see it. */
+  /** Peer discovery is switched on in Preferences. */
+  enabled: boolean;
+  /** The Computer name the Operator typed; empty means the computer's own name is used. */
+  name: string;
+  /** The name Peers see for this computer: `name`, or the computer's own name when it is empty. */
   self: string;
+  /** The computer's own name, which an empty Computer name falls back to. */
+  defaultName: string;
   peers: PeerView[];
 }
+
+export * from './settings';
+import {
+  createMemoryDiscoverySettingsStore,
+  normalizeDiscoverySettings,
+  type DiscoverySettings,
+  type DiscoverySettingsStore,
+} from './settings';
 
 export const DEFAULT_REQUERY_MS = 60_000;
 export const DEFAULT_MISSED_ROUNDS = 3;
@@ -63,56 +77,113 @@ export function createDiscovery(deps: {
   transport: DiscoveryTransport;
   clock: Clock;
   id: string;
-  name: string;
+  /** The computer's own name, used until the Operator types a Computer name. */
+  defaultName: string;
   version: string;
+  store?: DiscoverySettingsStore;
   /** How often `tick()` is called; a Peer is dropped after `missedRounds` of these in silence. */
   requeryMs?: number;
   missedRounds?: number;
 }) {
   const requeryMs = deps.requeryMs ?? DEFAULT_REQUERY_MS;
   const missedRounds = deps.missedRounds ?? DEFAULT_MISSED_ROUNDS;
+  const store = deps.store ?? createMemoryDiscoverySettingsStore();
+  let settings = normalizeDiscoverySettings(store.load());
   const peers = new Map<string, PeerView>();
   const lastHeard = new Map<string, number>();
-  let announced: { port: number; auth: boolean } | null = null;
+  /** What the API wants announced (null while it is not listening), whether or not we are on. */
+  let wanted: { port: number; auth: boolean } | null = null;
+  /** What is on the network right now. */
+  let announced: Announcement | null = null;
+  let started = false;
+  let browsing = false;
 
-  async function withdraw(): Promise<void> {
+  const selfName = () => settings.name || deps.defaultName;
+  const listener: DiscoveryListener = {
+    seen(p) {
+      if (p.id === deps.id) return;
+      const address = bestAddress(p.addresses);
+      if (!address) return;
+      lastHeard.set(p.id, deps.clock.now());
+      peers.set(p.id, { id: p.id, name: p.name, address, version: p.version, auth: p.auth });
+    },
+    gone(id) {
+      peers.delete(id);
+      lastHeard.delete(id);
+    },
+    error: () => undefined,
+  };
+
+  async function sayGoodbye(): Promise<void> {
     if (!announced) return;
     announced = null;
     await deps.transport.withdraw();
   }
 
-  return {
-    start() {
-      deps.transport.browse({
-        seen(p) {
-          if (p.id === deps.id) return;
-          const address = bestAddress(p.addresses);
-          if (!address) return;
-          lastHeard.set(p.id, deps.clock.now());
-          peers.set(p.id, { id: p.id, name: p.name, address, version: p.version, auth: p.auth });
-        },
-        gone(id) {
-          peers.delete(id);
-          lastHeard.delete(id);
-        },
-        error: () => undefined,
-      });
-    },
-    /** Announces this NeoPrompter; a changed port or token gets a goodbye for the old one first. */
-    async announce(next: { port: number; auth: boolean }): Promise<void> {
-      if (announced?.port === next.port && announced.auth === next.auth) return;
-      await withdraw();
+  /** Brings the network in line with the settings and what the API wants: the one place that sends. */
+  async function reconcile(): Promise<void> {
+    if (!started || !settings.enabled) {
+      await sayGoodbye();
+      if (browsing) {
+        browsing = false;
+        peers.clear();
+        lastHeard.clear();
+        await deps.transport.close();
+      }
+      return;
+    }
+    if (!browsing) {
+      browsing = true;
+      deps.transport.browse(listener);
+    }
+    const next: Announcement | null = wanted && {
+      id: deps.id,
+      name: selfName(),
+      version: deps.version,
+      ...wanted,
+    };
+    const same = announced && next && JSON.stringify(announced) === JSON.stringify(next);
+    if (same || (!announced && !next)) return;
+    await sayGoodbye();
+    if (next) {
       announced = next;
-      await deps.transport.announce({
-        id: deps.id,
-        name: deps.name,
-        version: deps.version,
-        ...next,
-      });
+      await deps.transport.announce(next);
+    }
+  }
+
+  const view = (): DiscoveryView => ({
+    enabled: settings.enabled,
+    name: settings.name,
+    self: selfName(),
+    defaultName: deps.defaultName,
+    peers: [...peers.values()].sort((a, b) => a.name.localeCompare(b.name)),
+  });
+
+  return {
+    async start() {
+      started = true;
+      await reconcile();
     },
-    withdraw,
+    /** Saves a change from Preferences and puts it on the network at once. */
+    async apply(change: Partial<DiscoverySettings>): Promise<DiscoveryView> {
+      settings = normalizeDiscoverySettings({ ...settings, ...change });
+      store.save(settings);
+      await reconcile();
+      return view();
+    },
+    /** Says where the API listens; a changed port or token gets a goodbye for the old one first. */
+    async announce(next: { port: number; auth: boolean }): Promise<void> {
+      wanted = next;
+      await reconcile();
+    },
+    /** The API stopped: say goodbye, and announce nothing until it listens again. */
+    async withdraw(): Promise<void> {
+      wanted = null;
+      await reconcile();
+    },
     /** Asks the network who is there and forgets Peers that have gone quiet. Called on an interval. */
     tick() {
+      if (!browsing) return;
       deps.transport.requery();
       const cutoff = deps.clock.now() - requeryMs * missedRounds;
       for (const [id, heard] of lastHeard) {
@@ -124,12 +195,10 @@ export function createDiscovery(deps: {
     },
     /** Says goodbye, then closes the transport. */
     async stop() {
-      await withdraw();
-      await deps.transport.close();
+      started = false;
+      wanted = null;
+      await reconcile();
     },
-    getView: (): DiscoveryView => ({
-      self: deps.name,
-      peers: [...peers.values()].sort((a, b) => a.name.localeCompare(b.name)),
-    }),
+    getView: view,
   };
 }
