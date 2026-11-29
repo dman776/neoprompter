@@ -75,6 +75,7 @@ export function createFakeBridge(
       error: null,
       producerUrls: [],
     }),
+    getPeersView: async () => ({ self: 'This computer', peers: [] }),
     getButtonMapping: async () => ({ mapping: { ...defaultButtonMapping }, actions: [] }),
     setButton: async () => ({ mapping: { ...defaultButtonMapping }, actions: [] }),
     onButtonMapping: () => {},

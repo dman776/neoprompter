@@ -6,6 +6,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createCore, createFakeClock, createMemoryPresetStore } from '../core';
 import { createFakeBridge } from '../operator/fakeBridge';
+import type { DiscoveryView } from '../discovery';
 import type { ApiView } from '../api';
 import type { QuickMessage } from '../api/producer';
 import { createInputService, defaultButtonMapping, type ButtonMappingView } from '../input';
@@ -52,6 +53,7 @@ async function mount(
     api?: Partial<ApiView>;
     applyError?: string;
     watched?: { path: string; missing?: boolean; lastResult?: string };
+    peers?: DiscoveryView;
   } = {},
 ) {
   let api: ApiView = { ...baseApi, ...options.api };
@@ -102,6 +104,7 @@ async function mount(
       return view;
     },
     getApiView: async () => api,
+    getPeersView: async () => options.peers ?? { self: 'Booth-Mac', peers: [] },
     getButtonMapping: async () => mapping,
     setButton: async (button, action) => {
       mapping = { ...mapping, mapping: { ...mapping.mapping, [button]: action } };
@@ -923,11 +926,61 @@ describe('Network', () => {
 
   it('has a Connection tab and a Quick messages tab', async () => {
     await openNetwork();
-    expect(tabNames()).toEqual(['Connection', 'Quick messages']);
+    expect(tabNames()).toEqual(['Connection', 'Quick messages', 'Peers']);
     expect(tab('Connection').getAttribute('aria-selected')).toBe('true');
     expect(field('Quick message 1')).toBeNull();
     await openTab('Quick messages');
     expect(field('Port')).toBeNull();
+  });
+
+  describe('Peers', () => {
+    const FOH = {
+      id: 'a',
+      name: 'FOH-Mac',
+      address: '192.168.1.20',
+      version: '0.4.3',
+      auth: false,
+    };
+    const STAGE = {
+      id: 'b',
+      name: 'Stage-PC',
+      address: '192.168.1.31',
+      version: '0.4.2',
+      auth: true,
+    };
+    async function openPeers(peers: DiscoveryView) {
+      const m = await openNetwork({}, { peers });
+      await openTab('Peers');
+      return m;
+    }
+    const main = () => host.querySelector('main')!.textContent!;
+
+    it('names this computer', async () => {
+      await openPeers({ self: 'Booth-Mac', peers: [] });
+      expect(main()).toContain('This computer: Booth-Mac');
+    });
+
+    it('says plainly when no other NeoPrompter was found', async () => {
+      await openPeers({ self: 'Booth-Mac', peers: [] });
+      expect(main()).toContain('No other NeoPrompters found on this network.');
+    });
+
+    it('lists each Peer with its address and version', async () => {
+      await openPeers({ self: 'Booth-Mac', peers: [FOH, STAGE] });
+      const rows = Array.from(host.querySelectorAll('[data-peer]'), (r) => r.textContent);
+      expect(rows).toHaveLength(2);
+      expect(rows[0]).toContain('FOH-Mac');
+      expect(rows[0]).toContain('192.168.1.20');
+      expect(rows[0]).toContain('0.4.3');
+    });
+
+    it('marks only the Peer that needs a token', async () => {
+      await openPeers({ self: 'Booth-Mac', peers: [FOH, STAGE] });
+      const locked = Array.from(host.querySelectorAll('[data-peer]')).map(
+        (r) => r.querySelector('[aria-label="Needs a token"]') !== null,
+      );
+      expect(locked).toEqual([false, true]);
+    });
   });
 
   it('shows the port, the token and the Producer page address', async () => {

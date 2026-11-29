@@ -48,6 +48,7 @@
     "@tiptap/extensions": "^3.35.0",
     "@tiptap/pm": "^3.35.0",
     "@tiptap/react": "^3.35.0",
+    "bonjour-service": "1.4.4",
     "cfb": "^1.2.2",
     "fast-xml-parser": "^5.12.1",
     "fflate": "^0.8.3",

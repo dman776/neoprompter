@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { ApiView } from '../api';
 import type { QuickMessage } from '../api/producer';
 import { NOTIFICATION_PALETTE, type NotificationColor } from '../core';
-import { useApiView } from '../operator/useCoreState';
+import { useApiView, usePeersView } from '../operator/useCoreState';
 import { Button } from '../operator/ui/Button';
 import { Row } from './controls';
 import type { PageProps } from './categories';
@@ -194,5 +194,46 @@ export function QuickMessagesTab({ bridge }: PageProps) {
         </div>
       </div>
     </div>
+  );
+}
+
+/** Other NeoPrompters found on this network, and this computer's name. Read-only. */
+export function PeersTab({ bridge }: PageProps) {
+  const view = usePeersView(bridge);
+  if (!view) return null;
+  return (
+    <>
+      <p className="pf-status">This computer: {view.self}</p>
+      {view.peers.length === 0 ? (
+        <p className="pf-notice">No other NeoPrompters found on this network.</p>
+      ) : (
+        <ul className="pf-peers">
+          {view.peers.map((peer) => (
+            <li key={peer.id} data-peer>
+              <b>{peer.name}</b>
+              <code>{peer.address}</code>
+              <span>{peer.version}</span>
+              {peer.auth && <Padlock />}
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+function Padlock() {
+  return (
+    <svg
+      role="img"
+      aria-label="Needs a token"
+      viewBox="0 0 16 16"
+      width="14"
+      height="14"
+      fill="currentColor"
+    >
+      <title>Needs a token</title>
+      <path d="M4 7V5a4 4 0 118 0v2h1v8H3V7h1zm2 0h4V5a2 2 0 10-4 0v2z" />
+    </svg>
   );
 }

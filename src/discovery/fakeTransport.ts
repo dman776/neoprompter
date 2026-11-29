@@ -1,0 +1,41 @@
+import type { Announcement, DiscoveryListener, DiscoveryTransport, SeenPeer } from './index';
+
+/** A transport for tests: records what discovery asked of it and lets a test play the network. */
+export interface FakeTransport extends DiscoveryTransport {
+  announced: Announcement[];
+  withdrawals: number;
+  requeries: number;
+  closed: boolean;
+  hear(peer: SeenPeer): void;
+  hearGoodbye(id: string): void;
+  fail(reason: string): void;
+}
+
+export function createFakeTransport(): FakeTransport {
+  let listener: DiscoveryListener | null = null;
+  const t: FakeTransport = {
+    announced: [],
+    withdrawals: 0,
+    requeries: 0,
+    closed: false,
+    async announce(a) {
+      t.announced.push(a);
+    },
+    async withdraw() {
+      t.withdrawals += 1;
+    },
+    browse(l) {
+      listener = l;
+    },
+    requery() {
+      t.requeries += 1;
+    },
+    async close() {
+      t.closed = true;
+    },
+    hear: (peer) => listener?.seen(peer),
+    hearGoodbye: (id) => listener?.gone(id),
+    fail: (reason) => listener?.error(reason),
+  };
+  return t;
+}

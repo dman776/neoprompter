@@ -1,7 +1,12 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, screen, shell } from 'electron';
 import { importDocument } from '../import';
 import fs from 'node:fs';
+import os from 'node:os';
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
+import { systemClock } from '../core/clock';
+import { createDiscovery, DEFAULT_REQUERY_MS } from '../discovery';
+import { createBonjourTransport } from '../discovery/bonjourTransport';
 import { createCore, lineText, outputState, type Command, type CoreState } from '../core';
 import { createFileLibraryStorage } from '../library';
 import { IPC } from '../shared/ipc';
@@ -451,12 +456,30 @@ app.whenReady().then(() => {
     hadNotifications = has;
   }, 16);
 
+  // Peer discovery (ADR 0006): announce while the API listens, and list other NeoPrompters.
+  // NEOPROMPTER_NO_DISCOVERY keeps a run, such as the e2e tests, off the network.
+  const computerName = os.hostname().split('.')[0];
+  const discovery = createDiscovery({
+    transport: createBonjourTransport({ hostname: computerName }),
+    clock: systemClock,
+    id: randomUUID(),
+    name: computerName,
+    version: app.getVersion(),
+  });
+  const discoveryOn = !process.env.NEOPROMPTER_NO_DISCOVERY;
+  if (discoveryOn) {
+    discovery.start();
+    setInterval(() => discovery.tick(), DEFAULT_REQUERY_MS);
+  }
+  ipcMain.handle(IPC.peersGet, () => discovery.getView());
+
   const api = createApiController(
     core,
     createFileApiSettingsStore(path.join(app.getPath('userData'), 'api-settings.json')),
     createFileQuickMessageStore(path.join(app.getPath('userData'), 'quick-messages.json')),
     undefined,
     app.getVersion(),
+    discoveryOn ? discovery : undefined,
   );
   ipcMain.handle(IPC.appVersionGet, () => app.getVersion());
   ipcMain.handle(IPC.apiGet, () => api.getView());
@@ -464,7 +487,18 @@ app.whenReady().then(() => {
   ipcMain.handle(IPC.quickMessagesGet, () => api.getQuickMessages());
   ipcMain.handle(IPC.quickMessagesSet, (_e, messages) => api.setQuickMessages(messages));
   void api.startup();
-  app.on('will-quit', () => void api.stop());
+  // Goodbyes go out before the app exits, so Peers drop this one at once; waiting is capped.
+  // The windows are already closed by now, and calling app.quit() again from here never exits.
+  let leaving = false;
+  app.on('will-quit', (event) => {
+    if (leaving) return;
+    leaving = true;
+    event.preventDefault();
+    const cap = new Promise<void>((resolve) => setTimeout(resolve, 1500));
+    void Promise.race([api.stop().then(() => discovery.stop()), cap])
+      .catch(() => undefined)
+      .finally(() => app.exit(0));
+  });
 
   // Run mode (meter, Live view, transport, status column) needs room: see WINDOW_SIZES.
   operatorWin = openPlaced('operator', 'operator', 'Neoprompter - Operator view');

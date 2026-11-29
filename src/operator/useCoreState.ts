@@ -14,6 +14,7 @@ import type {
 import type { UiAction } from '../window-host';
 import type { WatchedFolderView } from '../watched-folder';
 import type { UpdateView } from '../updates';
+import type { DiscoveryView } from '../discovery';
 
 /** What an Import tells the Operator; `ok: false` says plainly why the file could not be imported. */
 export interface ImportOutcome {
@@ -63,6 +64,7 @@ export interface PreferencesBridge extends CoreBridge {
   removeKey(action: ActionId, key: KeyChord): Promise<KeyBindingsView>;
   resetKeys(): Promise<KeyBindingsView>;
   setApiSettings(settings: ApiSettings): Promise<ApiView>;
+  getPeersView(): Promise<DiscoveryView>;
   getQuickMessages(): Promise<QuickMessage[]>;
   setQuickMessages(messages: QuickMessage[]): Promise<QuickMessage[]>;
   getVersion(): Promise<string>;
@@ -89,6 +91,8 @@ export function useCoreState(bridge: CoreBridge): CoreState | null {
 
 /** How often to look again at why the Output is not showing (a monitor may be plugged in). */
 const BLOCKED_POLL_MS = 1500;
+/** How often the Peer list looks again; Peers come and go slowly. */
+const PEERS_POLL_MS = 3000;
 
 /**
  * Asks the main process for something now and again every `ms`, until the component goes. While
@@ -116,6 +120,11 @@ function usePolled<T>(ask: () => Promise<T>, ms: number, enabled = true): T | nu
 /** The Output window's view (monitors, which is chosen), kept fresh for the status panel. */
 export function useOutputView(bridge: CoreBridge): OutputWindowView | null {
   return usePolled(bridge.getOutputView, BLOCKED_POLL_MS);
+}
+
+/** The Peers on the network and this computer's name, kept fresh while the list is open. */
+export function usePeersView(bridge: PreferencesBridge): DiscoveryView | null {
+  return usePolled(bridge.getPeersView, PEERS_POLL_MS);
 }
 
 /** The Producer page's view (listening or not), kept fresh for the status panel. */
