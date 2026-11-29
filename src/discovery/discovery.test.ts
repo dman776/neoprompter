@@ -289,4 +289,154 @@ describe('Peer discovery', () => {
       expect(transport.withdrawals).toBe(1);
     });
   });
+
+  describe('when the network cannot be searched', () => {
+    async function running() {
+      const s = setup();
+      await s.discovery.start();
+      await s.discovery.announce({ port: 4780, auth: true });
+      s.transport.hear(FOH);
+      return s;
+    }
+
+    it('says there is no error while all is well', async () => {
+      const { discovery } = await running();
+      expect(discovery.getView().error).toBeNull();
+    });
+
+    it('says why when another program holds the discovery port', async () => {
+      const { transport, discovery } = await running();
+      transport.fail('bind EADDRINUSE 0.0.0.0:5353');
+      expect(discovery.getView().error).toContain('5353');
+    });
+
+    it('points at the local network permission when macOS refuses the route', async () => {
+      const { transport, discovery } = await running();
+      transport.fail('send EHOSTUNREACH 224.0.0.251:5353');
+      expect(discovery.getView().error).toContain('System Settings');
+    });
+
+    it('says plainly when there is no network', async () => {
+      const { transport, discovery } = await running();
+      transport.fail('send ENETUNREACH 224.0.0.251:5353');
+      expect(discovery.getView().error).toContain('no network');
+    });
+
+    it('passes on any other reason as it was given', async () => {
+      const { transport, discovery } = await running();
+      transport.fail('something odd');
+      expect(discovery.getView().error).toBe('something odd');
+    });
+
+    it('keeps the Peers it has and the settings it has', async () => {
+      const { transport, discovery } = await running();
+      transport.fail('bind EADDRINUSE 0.0.0.0:5353');
+      expect(discovery.getView()).toMatchObject({ enabled: true, self: 'Booth' });
+      expect(discovery.getView().peers).toHaveLength(1);
+    });
+
+    it('shows an announce that failed instead of throwing', async () => {
+      const { transport, discovery } = setup();
+      await discovery.start();
+      transport.rejectNextAnnounce = 'send EHOSTUNREACH 224.0.0.251:5353';
+      await discovery.announce({ port: 4780, auth: false });
+      expect(discovery.getView().error).toContain('System Settings');
+    });
+
+    it('tries again on the next tick, with the latest port, name and token', async () => {
+      const { transport, clock, discovery } = await running();
+      transport.fail('bind EADDRINUSE 0.0.0.0:5353');
+      clock.advance(60_000);
+      await discovery.tick();
+      expect(transport.browses).toBe(2);
+      expect(transport.announced.at(-1)).toEqual({
+        id: 'me',
+        name: 'Booth',
+        port: 4780,
+        version: '0.4.3',
+        auth: true,
+      });
+      expect(discovery.getView().error).toBeNull();
+    });
+
+    it('does not restart on a tick when nothing is wrong', async () => {
+      const { transport, clock, discovery } = await running();
+      clock.advance(60_000);
+      await discovery.tick();
+      expect(transport.browses).toBe(1);
+      expect(transport.requeries).toBe(1);
+    });
+
+    it('shows the error again when the retry fails too', async () => {
+      const { transport, clock, discovery } = await running();
+      transport.fail('bind EADDRINUSE 0.0.0.0:5353');
+      transport.rejectNextAnnounce = 'bind EADDRINUSE 0.0.0.0:5353';
+      clock.advance(60_000);
+      await discovery.tick();
+      expect(discovery.getView().error).toContain('5353');
+    });
+
+    it('clears the error when a Peer is heard', async () => {
+      const { transport, discovery } = await running();
+      transport.fail('bind EADDRINUSE 0.0.0.0:5353');
+      transport.hear({ ...FOH, id: 'stage', name: 'Stage' });
+      expect(discovery.getView().error).toBeNull();
+    });
+
+    it('ignores an error when switched off', async () => {
+      const { transport, discovery } = await running();
+      await discovery.apply({ enabled: false });
+      transport.fail('bind EADDRINUSE 0.0.0.0:5353');
+      expect(discovery.getView().error).toBeNull();
+    });
+
+    it('clears the error when switched off', async () => {
+      const { transport, discovery } = await running();
+      transport.fail('bind EADDRINUSE 0.0.0.0:5353');
+      await discovery.apply({ enabled: false });
+      expect(discovery.getView().error).toBeNull();
+    });
+  });
+
+  describe('when the network changes', () => {
+    async function running() {
+      const s = setup();
+      await s.discovery.start();
+      await s.discovery.announce({ port: 4780, auth: true });
+      s.transport.hear(FOH);
+      return s;
+    }
+
+    it('says goodbye on the old network, starts again and announces again', async () => {
+      const { transport, discovery } = await running();
+      await discovery.networkChanged();
+      expect(transport.withdrawals).toBe(1);
+      expect(transport.browses).toBe(2);
+      expect(transport.announced).toHaveLength(2);
+      expect(transport.announced.at(-1)).toMatchObject({ port: 4780, auth: true });
+    });
+
+    it('forgets the Peers, which may not be on the new network', async () => {
+      const { discovery } = await running();
+      await discovery.networkChanged();
+      expect(discovery.getView().peers).toEqual([]);
+    });
+
+    it('does nothing when switched off', async () => {
+      const { transport, discovery } = await running();
+      await discovery.apply({ enabled: false });
+      const browses = transport.browses;
+      await discovery.networkChanged();
+      expect(transport.browses).toBe(browses);
+    });
+
+    it('still starts again when the goodbye cannot be sent', async () => {
+      const { transport, discovery } = await running();
+      transport.withdraw = async () => {
+        throw new Error('send ENETUNREACH 224.0.0.251:5353');
+      };
+      await discovery.networkChanged();
+      expect(transport.browses).toBe(2);
+    });
+  });
 });

@@ -50,6 +50,7 @@ const basePeers: DiscoveryView = {
   name: '',
   self: 'Booth-Mac',
   defaultName: 'Booth-Mac',
+  error: null,
   peers: [],
 };
 const ACTIONS = ['none', 'playPause', 'jumpBack', 'jumpForward', 'returnToPlayStart'];
@@ -992,6 +993,26 @@ describe('Network', () => {
       expect(rows[0]).toContain('FOH-Mac');
       expect(rows[0]).toContain('192.168.1.20');
       expect(rows[0]).toContain('0.4.3');
+    });
+
+    describe('when the network cannot be searched', () => {
+      const REASON = 'Another program is using the network discovery port (5353).';
+
+      it('says why, in plain words', async () => {
+        await openPeers({ error: REASON });
+        expect(main()).toContain(`Couldn't search the network: ${REASON}`);
+      });
+
+      it('says nothing about it while all is well', async () => {
+        await openPeers({});
+        expect(main()).not.toContain("Couldn't search the network");
+      });
+
+      it('still shows the Peers it has and this computer', async () => {
+        await openPeers({ error: REASON, peers: [FOH] });
+        expect(host.querySelectorAll('[data-peer]')).toHaveLength(1);
+        expect(main()).toContain('This computer: Booth-Mac');
+      });
     });
 
     describe('settings', () => {

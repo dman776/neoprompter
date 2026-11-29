@@ -263,6 +263,11 @@ function Peers({
         />
       </Row>
       <p className="pf-status">This computer: {view.self}</p>
+      {view.error && (
+        <p className="pf-notice" role="status">
+          Couldn't search the network: {view.error}
+        </p>
+      )}
       {!view.enabled ? (
         <p className="pf-notice">
           Off. This computer is not announced, and other NeoPrompters are not listed.

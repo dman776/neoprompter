@@ -7,6 +7,8 @@ export interface FakeTransport extends DiscoveryTransport {
   requeries: number;
   closed: boolean;
   browses: number;
+  /** The next announce rejects with this message, once. */
+  rejectNextAnnounce: string | null;
   hear(peer: SeenPeer): void;
   hearGoodbye(id: string): void;
   fail(reason: string): void;
@@ -20,7 +22,13 @@ export function createFakeTransport(): FakeTransport {
     requeries: 0,
     closed: false,
     browses: 0,
+    rejectNextAnnounce: null,
     async announce(a) {
+      if (t.rejectNextAnnounce) {
+        const reason = t.rejectNextAnnounce;
+        t.rejectNextAnnounce = null;
+        throw new Error(reason);
+      }
       t.announced.push(a);
     },
     async withdraw() {

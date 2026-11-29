@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, screen, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, powerMonitor, screen, shell } from 'electron';
 import { importDocument } from '../import';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { systemClock } from '../core/clock';
 import { createDiscovery, DEFAULT_REQUERY_MS } from '../discovery';
+import { createNetworkWatcher } from '../discovery/networkWatcher';
 import { createBonjourTransport } from '../discovery/bonjourTransport';
 import { createCore, lineText, outputState, type Command, type CoreState } from '../core';
 import { createFileLibraryStorage } from '../library';
@@ -457,6 +458,7 @@ app.whenReady().then(() => {
     hadNotifications = has;
   }, 16);
 
+  const NETWORK_CHECK_MS = 5000;
   // Peer discovery (ADR 0006): announce while the API listens, and list other NeoPrompters.
   // NEOPROMPTER_NO_DISCOVERY keeps a run, such as the e2e tests, off the network.
   const computerName = os.hostname().split('.')[0];
@@ -473,7 +475,15 @@ app.whenReady().then(() => {
   const discoveryOn = !process.env.NEOPROMPTER_NO_DISCOVERY;
   if (discoveryOn) {
     void discovery.start();
-    setInterval(() => discovery.tick(), DEFAULT_REQUERY_MS);
+    setInterval(() => void discovery.tick(), DEFAULT_REQUERY_MS);
+    // The library does not notice a new network, so look for one, and after the computer wakes.
+    const network = createNetworkWatcher({
+      interfaces: os.networkInterfaces,
+      onChange: () => void discovery.networkChanged(),
+    });
+    network.check();
+    setInterval(() => network.check(), NETWORK_CHECK_MS);
+    powerMonitor.on('resume', () => void discovery.networkChanged());
   }
   ipcMain.handle(IPC.peersGet, () => discovery.getView());
   ipcMain.handle(IPC.peersSet, (_e, change) => discovery.apply(change ?? {}));

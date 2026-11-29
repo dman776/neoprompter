@@ -80,6 +80,7 @@ export function createFakeBridge(
       name: '',
       self: 'This computer',
       defaultName: 'This computer',
+      error: null,
       peers: [],
     }),
     setDiscoverySettings: async () => ({
@@ -87,6 +88,7 @@ export function createFakeBridge(
       name: '',
       self: 'This computer',
       defaultName: 'This computer',
+      error: null,
       peers: [],
     }),
     getButtonMapping: async () => ({ mapping: { ...defaultButtonMapping }, actions: [] }),

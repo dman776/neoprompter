@@ -51,6 +51,8 @@ export interface DiscoveryView {
   self: string;
   /** The computer's own name, which an empty Computer name falls back to. */
   defaultName: string;
+  /** Why the network cannot be searched, in plain words; null while it can. */
+  error: string | null;
   peers: PeerView[];
 }
 
@@ -61,6 +63,23 @@ import {
   type DiscoverySettings,
   type DiscoverySettingsStore,
 } from './settings';
+
+/** Plain words for what the network said went wrong. Unknown reasons are passed on as given. */
+export function describeNetworkError(reason: string): string {
+  if (/EADDRINUSE/.test(reason)) {
+    return 'Another program is using the network discovery port (5353).';
+  }
+  if (/EHOSTUNREACH|EHOSTDOWN/.test(reason)) {
+    return 'The network cannot be reached. On a Mac, check that NeoPrompter may use the local network in System Settings, Privacy & Security.';
+  }
+  if (/ENETUNREACH|ENETDOWN|ENODEV|EADDRNOTAVAIL/.test(reason)) {
+    return 'There is no network connection to search.';
+  }
+  if (/EACCES|EPERM/.test(reason)) {
+    return 'A firewall or a permission is blocking the search.';
+  }
+  return reason;
+}
 
 export const DEFAULT_REQUERY_MS = 60_000;
 export const DEFAULT_MISSED_ROUNDS = 3;
@@ -97,10 +116,12 @@ export function createDiscovery(deps: {
   let announced: Announcement | null = null;
   let started = false;
   let browsing = false;
+  let error: string | null = null;
 
   const selfName = () => settings.name || deps.defaultName;
   const listener: DiscoveryListener = {
     seen(p) {
+      error = null; // hearing anyone proves the network works
       if (p.id === deps.id) return;
       const address = bestAddress(p.addresses);
       if (!address) return;
@@ -111,7 +132,9 @@ export function createDiscovery(deps: {
       peers.delete(id);
       lastHeard.delete(id);
     },
-    error: () => undefined,
+    error(reason) {
+      if (browsing) error = describeNetworkError(reason);
+    },
   };
 
   async function sayGoodbye(): Promise<void> {
@@ -124,6 +147,7 @@ export function createDiscovery(deps: {
   async function reconcile(): Promise<void> {
     if (!started || !settings.enabled) {
       await sayGoodbye();
+      error = null;
       if (browsing) {
         browsing = false;
         peers.clear();
@@ -132,29 +156,55 @@ export function createDiscovery(deps: {
       }
       return;
     }
-    if (!browsing) {
-      browsing = true;
-      deps.transport.browse(listener);
+    try {
+      if (!browsing) {
+        browsing = true;
+        deps.transport.browse(listener);
+      }
+      const next: Announcement | null = wanted && {
+        id: deps.id,
+        name: selfName(),
+        version: deps.version,
+        ...wanted,
+      };
+      const same = announced && next && JSON.stringify(announced) === JSON.stringify(next);
+      if (same || (!announced && !next)) return;
+      await sayGoodbye();
+      if (next) {
+        announced = next;
+        await deps.transport.announce(next);
+      }
+    } catch (e) {
+      error = describeNetworkError(e instanceof Error ? e.message : String(e));
     }
-    const next: Announcement | null = wanted && {
-      id: deps.id,
-      name: selfName(),
-      version: deps.version,
-      ...wanted,
-    };
-    const same = announced && next && JSON.stringify(announced) === JSON.stringify(next);
-    if (same || (!announced && !next)) return;
-    await sayGoodbye();
-    if (next) {
-      announced = next;
-      await deps.transport.announce(next);
+  }
+
+  /** Starts the network side again from nothing: after a network change, or to retry after an error. */
+  async function restart(): Promise<void> {
+    if (!started || !settings.enabled || !browsing) return;
+    error = null;
+    try {
+      await sayGoodbye();
+    } catch {
+      // The old network may be gone; there is nobody to say goodbye to.
     }
+    announced = null;
+    browsing = false;
+    peers.clear();
+    lastHeard.clear();
+    try {
+      await deps.transport.close();
+    } catch {
+      // Starting again below replaces it.
+    }
+    await reconcile();
   }
 
   const view = (): DiscoveryView => ({
     enabled: settings.enabled,
     name: settings.name,
     self: selfName(),
+    error,
     defaultName: deps.defaultName,
     peers: [...peers.values()].sort((a, b) => a.name.localeCompare(b.name)),
   });
@@ -182,8 +232,9 @@ export function createDiscovery(deps: {
       await reconcile();
     },
     /** Asks the network who is there and forgets Peers that have gone quiet. Called on an interval. */
-    tick() {
+    async tick(): Promise<void> {
       if (!browsing) return;
+      if (error) return restart(); // try again; a fixed firewall needs no network event
       deps.transport.requery();
       const cutoff = deps.clock.now() - requeryMs * missedRounds;
       for (const [id, heard] of lastHeard) {
@@ -193,6 +244,8 @@ export function createDiscovery(deps: {
         }
       }
     },
+    /** The computer joined or left a network: the library does not notice, so start again. */
+    networkChanged: restart,
     /** Says goodbye, then closes the transport. */
     async stop() {
       started = false;
