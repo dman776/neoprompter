@@ -32,7 +32,7 @@ The full `npm run test:e2e` also opens a real full screen Output, and on macOS E
 
 ## Launching by hand
 
-`npm start` builds and launches the app.
+`npm start` builds and launches the app. It announces itself on the network like a real run; set `NEOPROMPTER_NO_DISCOVERY=1` to stay off it (see [discovery.md](discovery.md)).
 
 ## Dependencies stay current by themselves
 

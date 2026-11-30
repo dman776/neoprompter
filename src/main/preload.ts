@@ -7,6 +7,7 @@ import type { ApiSettings, ApiView } from '../api';
 import type { QuickMessage } from '../api/producer';
 import type { WatchedFolderView } from '../watched-folder';
 import type { UpdateView } from '../updates';
+import type { DiscoverySettings, DiscoveryView } from '../discovery';
 import type {
   ActionId,
   AddKeyResult,
@@ -31,6 +32,9 @@ const api = {
   setWindowedOutput: (windowed: boolean): Promise<OutputWindowView> =>
     ipcRenderer.invoke(IPC.outputSetWindowed, windowed),
   getApiView: (): Promise<ApiView> => ipcRenderer.invoke(IPC.apiGet),
+  getPeersView: (): Promise<DiscoveryView> => ipcRenderer.invoke(IPC.peersGet),
+  setDiscoverySettings: (change: Partial<DiscoverySettings>): Promise<DiscoveryView> =>
+    ipcRenderer.invoke(IPC.peersSet, change),
   setApiSettings: (settings: ApiSettings): Promise<ApiView> =>
     ipcRenderer.invoke(IPC.apiSet, settings),
   getQuickMessages: (): Promise<QuickMessage[]> => ipcRenderer.invoke(IPC.quickMessagesGet),

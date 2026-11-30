@@ -37,6 +37,7 @@ beforeAll(async () => {
       ...process.env,
       NEOPROMPTER_USER_DATA: userData,
       NEOPROMPTER_NO_UPDATE_CHECK: '1',
+      NEOPROMPTER_NO_DISCOVERY: '1',
       NEOPROMPTER_NO_AUTO_WINDOWED: '1',
     },
   });

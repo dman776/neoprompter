@@ -52,6 +52,7 @@ beforeAll(async () => {
       ...process.env,
       NEOPROMPTER_USER_DATA: userData,
       NEOPROMPTER_NO_UPDATE_CHECK: '1',
+      NEOPROMPTER_NO_DISCOVERY: '1',
       NEOPROMPTER_NO_AUTO_WINDOWED: '1',
     },
   });
@@ -143,7 +144,12 @@ describe('the Import button in the running app', () => {
     // Playwright attaches to the output late, so run Electron directly to see the first line.
     const dir = mkdtempSync(join(tmpdir(), 'neoprompter-log-'));
     const child = spawn(electronPath as unknown as string, [root], {
-      env: { ...process.env, NEOPROMPTER_USER_DATA: dir, NEOPROMPTER_NO_UPDATE_CHECK: '1' },
+      env: {
+        ...process.env,
+        NEOPROMPTER_USER_DATA: dir,
+        NEOPROMPTER_NO_UPDATE_CHECK: '1',
+        NEOPROMPTER_NO_DISCOVERY: '1',
+      },
     });
     let log = '';
     child.stdout.on('data', (d) => (log += d));

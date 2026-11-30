@@ -392,3 +392,19 @@
 .pf-move .pf-inline {
   flex: none;
 }
+
+.pf-peers {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  max-height: 100%;
+  overflow: auto;
+}
+.pf-peers li {
+  display: grid;
+  grid-template-columns: 1fr auto auto 18px;
+  gap: 12px;
+  align-items: center;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--pf-line, rgba(128, 128, 128, 0.25));
+}

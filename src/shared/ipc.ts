@@ -20,6 +20,10 @@ export const IPC = {
   apiGet: 'api:get',
   /** renderer -> main (invoke): save Companion API settings (port, token), returns the new view */
   apiSet: 'api:set',
+  /** renderer -> main (invoke): the Peers found on the network, and this computer's name */
+  peersGet: 'discovery:peers',
+  /** renderer -> main (invoke): switch Peer discovery on or off, or change the Computer name; returns the new view */
+  peersSet: 'discovery:set',
   /** renderer -> main (invoke): the Producer page's Quick messages */
   quickMessagesGet: 'api:quick-messages-get',
   /** renderer -> main (invoke): save the Quick messages, returns the list as saved */

@@ -7,8 +7,9 @@
 A desktop teleprompter for a church live production team. One person, the **Operator**, runs it
 while the **Producer** and others send them live information.
 
-NeoPrompter is an Electron + TypeScript app for macOS and Windows. It makes no network calls of its
-own: the only thing it serves is a small page and API on your local network, for the Producer.
+NeoPrompter is an Electron + TypeScript app for macOS and Windows. Its only network use is a small
+page and API it serves on your local network for the Producer, local multicast announcements that
+let NeoPrompters on the same network find each other, and an optional check for a newer version.
 
 ## Screenshots
 
@@ -64,6 +65,10 @@ To retake them after a change, run `npm run build` then `node scripts/readme-scr
 - **Notifications from the Producer.** The Producer opens a web page on a phone or laptop and sends
   short messages that appear as banners in the Operator view, never on the Output. **Quick
   messages** are one-tap saved texts, each with an optional color that fills the banner.
+- **Other NeoPrompters on the network.** Each NeoPrompter announces itself on the local network and
+  lists the others (**Peers**) in Preferences, Network. It only finds them; following another
+  NeoPrompter comes later. It can be switched off there, and the **Computer name** others see can be
+  changed.
 - **Companion and other tools.** A small local HTTP API accepts Notifications and reports status
   (Script, state, position, mode, Output on/off, app version). It cannot start, stop or move
   anything.
@@ -133,6 +138,7 @@ the one place behaviour lives; the windows are thin renderers of its state.
 | `src/preferences/`, `src/shuttle/`                                                                           | The Preferences and Virtual shuttle windows, React                  |
 | `src/output/`                                                                                                | The Output renderer, plain TypeScript                               |
 | `src/api/`                                                                                                   | The local HTTP API and the Producer page                            |
+| `src/discovery/`                                                                                             | Finding other NeoPrompters on the network (mDNS)                    |
 | `src/import/`, `src/watched-folder/`, `src/library/`, `src/input/`, `src/window-host/`, `src/output-window/` | Headless modules, each with colocated tests                         |
 
 ### Documentation
@@ -146,6 +152,7 @@ the one place behaviour lives; the windows are thin renderers of its state.
   Watched folder, colors
 - [docs/api-design.md](docs/api-design.md) and [docs/companion.md](docs/companion.md): the HTTP API,
   the Producer page, and Companion button setup
+- [docs/discovery.md](docs/discovery.md): finding other NeoPrompters on the network
 - [docs/installers.md](docs/installers.md): building and installing
 - [docs/adr/](docs/adr/): architecture decisions (why Electron, React + Tiptap, the Script model)
 - [CODING_STANDARDS.md](CODING_STANDARDS.md): coding standards

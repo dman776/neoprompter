@@ -56,6 +56,7 @@ beforeAll(async () => {
       ...process.env,
       NEOPROMPTER_USER_DATA: userData,
       NEOPROMPTER_NO_UPDATE_CHECK: '1',
+      NEOPROMPTER_NO_DISCOVERY: '1',
       NEOPROMPTER_NO_AUTO_WINDOWED: '1',
     },
   });
@@ -800,7 +801,7 @@ describe('the running app', () => {
       ['Output', []],
       ['Controls', ['Buttons', 'Keyboard']],
       ['Notifications', []],
-      ['Network', ['Connection', 'Quick messages']],
+      ['Network', ['Connection', 'Quick messages', 'Peers']],
     ];
     const fits = (label: string) =>
       prefs.evaluate((label) => {
@@ -814,7 +815,12 @@ describe('the running app', () => {
             /auto|scroll/.test(style.overflowY) || /auto|scroll/.test(style.overflowX);
           const overflows =
             el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1;
-          if (scrollable && overflows && !el.classList.contains('pf-messages-list')) {
+          if (
+            scrollable &&
+            overflows &&
+            !el.classList.contains('pf-messages-list') &&
+            !el.classList.contains('pf-peers')
+          ) {
             problems.push(`${el.className || el.tagName} scrolls`);
           }
         }
@@ -1203,6 +1209,7 @@ describe('a full screen Output', () => {
           NEOPROMPTER_USER_DATA: data,
           NEOPROMPTER_FAKE_SECOND_DISPLAY: '1',
           NEOPROMPTER_NO_UPDATE_CHECK: '1',
+          NEOPROMPTER_NO_DISCOVERY: '1',
         },
       });
       try {

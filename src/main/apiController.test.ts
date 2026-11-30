@@ -55,4 +55,63 @@ describe('API controller', () => {
     expect((await fetch(url, { headers: basic('abc') })).status).toBe(401);
     expect((await fetch(url, { headers: basic('new') })).status).toBe(200);
   });
+
+  describe('announcing to Peers', () => {
+    function withDiscovery(port: number, token: string) {
+      const calls: string[] = [];
+      const discovery = {
+        announce: async (a: { port: number; auth: boolean }) => {
+          calls.push(`announce ${a.port} auth=${a.auth}`);
+        },
+        withdraw: async () => {
+          calls.push('withdraw');
+        },
+      };
+      const controller = createApiController(
+        createCore({ clock: createFakeClock() }),
+        createMemoryApiSettingsStore({ port, token }),
+        createMemoryQuickMessageStore(),
+        () => ({}),
+        undefined,
+        discovery,
+      );
+      controllers.push(controller);
+      return { controller, calls };
+    }
+
+    it('announces once the API is listening, on its port, and says whether a token is set', async () => {
+      const { controller, calls } = withDiscovery((PORT += 3), 'abc');
+      await controller.startup();
+      expect(calls).toEqual([`announce ${PORT} auth=true`]);
+    });
+
+    it('announces the new port after the port changes', async () => {
+      const { controller, calls } = withDiscovery((PORT += 3), '');
+      await controller.startup();
+      await controller.apply({ port: PORT + 1, token: '' });
+      expect(calls.at(-1)).toBe(`announce ${PORT + 1} auth=false`);
+    });
+
+    it('announces the token being set without a restart', async () => {
+      const { controller, calls } = withDiscovery((PORT += 3), '');
+      await controller.startup();
+      await controller.apply({ port: PORT, token: 'x' });
+      expect(calls.at(-1)).toBe(`announce ${PORT} auth=true`);
+    });
+
+    it('says goodbye instead of announcing when the API cannot start', async () => {
+      const { controller: first } = withDiscovery((PORT += 3), '');
+      await first.startup();
+      const { controller, calls } = withDiscovery(PORT, '');
+      await controller.startup(); // the port is taken
+      expect(calls).toEqual(['withdraw']);
+    });
+
+    it('says goodbye when the app stops', async () => {
+      const { controller, calls } = withDiscovery((PORT += 3), '');
+      await controller.startup();
+      await controller.stop();
+      expect(calls.at(-1)).toBe('withdraw');
+    });
+  });
 });

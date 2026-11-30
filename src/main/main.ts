@@ -1,7 +1,13 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, screen, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, powerMonitor, screen, shell } from 'electron';
 import { importDocument } from '../import';
 import fs from 'node:fs';
+import os from 'node:os';
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
+import { systemClock } from '../core/clock';
+import { createDiscovery, DEFAULT_REQUERY_MS } from '../discovery';
+import { createNetworkWatcher } from '../discovery/networkWatcher';
+import { createBonjourTransport } from '../discovery/bonjourTransport';
 import { createCore, lineText, outputState, type Command, type CoreState } from '../core';
 import { createFileLibraryStorage } from '../library';
 import { IPC } from '../shared/ipc';
@@ -18,6 +24,7 @@ import { createFileUpdateStore } from './fileUpdateStore';
 import { fetchLatestRelease } from './githubReleases';
 import { createUpdateService } from '../updates';
 import { createFileApiSettingsStore } from './fileApiSettingsStore';
+import { createFileDiscoverySettingsStore } from './fileDiscoverySettingsStore';
 import { createFileButtonMappingStore } from './fileButtonMappingStore';
 import {
   createInputService,
@@ -451,12 +458,43 @@ app.whenReady().then(() => {
     hadNotifications = has;
   }, 16);
 
+  const NETWORK_CHECK_MS = 5000;
+  // Peer discovery (ADR 0006): announce while the API listens, and list other NeoPrompters.
+  // NEOPROMPTER_NO_DISCOVERY keeps a run, such as the e2e tests, off the network.
+  const computerName = os.hostname().split('.')[0];
+  const discovery = createDiscovery({
+    transport: createBonjourTransport({ hostname: computerName }),
+    clock: systemClock,
+    id: randomUUID(),
+    defaultName: computerName,
+    version: app.getVersion(),
+    store: createFileDiscoverySettingsStore(
+      path.join(app.getPath('userData'), 'discovery-settings.json'),
+    ),
+  });
+  const discoveryOn = !process.env.NEOPROMPTER_NO_DISCOVERY;
+  if (discoveryOn) {
+    void discovery.start();
+    setInterval(() => void discovery.tick(), DEFAULT_REQUERY_MS);
+    // The library does not notice a new network, so look for one, and after the computer wakes.
+    const network = createNetworkWatcher({
+      interfaces: os.networkInterfaces,
+      onChange: () => void discovery.networkChanged(),
+    });
+    network.check();
+    setInterval(() => network.check(), NETWORK_CHECK_MS);
+    powerMonitor.on('resume', () => void discovery.networkChanged());
+  }
+  ipcMain.handle(IPC.peersGet, () => discovery.getView());
+  ipcMain.handle(IPC.peersSet, (_e, change) => discovery.apply(change ?? {}));
+
   const api = createApiController(
     core,
     createFileApiSettingsStore(path.join(app.getPath('userData'), 'api-settings.json')),
     createFileQuickMessageStore(path.join(app.getPath('userData'), 'quick-messages.json')),
     undefined,
     app.getVersion(),
+    discoveryOn ? discovery : undefined,
   );
   ipcMain.handle(IPC.appVersionGet, () => app.getVersion());
   ipcMain.handle(IPC.apiGet, () => api.getView());
@@ -464,7 +502,18 @@ app.whenReady().then(() => {
   ipcMain.handle(IPC.quickMessagesGet, () => api.getQuickMessages());
   ipcMain.handle(IPC.quickMessagesSet, (_e, messages) => api.setQuickMessages(messages));
   void api.startup();
-  app.on('will-quit', () => void api.stop());
+  // Goodbyes go out before the app exits, so Peers drop this one at once; waiting is capped.
+  // The windows are already closed by now, and calling app.quit() again from here never exits.
+  let leaving = false;
+  app.on('will-quit', (event) => {
+    if (leaving) return;
+    leaving = true;
+    event.preventDefault();
+    const cap = new Promise<void>((resolve) => setTimeout(resolve, 1500));
+    void Promise.race([api.stop().then(() => discovery.stop()), cap])
+      .catch(() => undefined)
+      .finally(() => app.exit(0));
+  });
 
   // Run mode (meter, Live view, transport, status column) needs room: see WINDOW_SIZES.
   operatorWin = openPlaced('operator', 'operator', 'Neoprompter - Operator view');

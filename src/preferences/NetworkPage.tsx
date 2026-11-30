@@ -1,8 +1,12 @@
 import { useEffect, useState } from 'react';
 import type { ApiView } from '../api';
 import type { QuickMessage } from '../api/producer';
+import type { DiscoverySettings, DiscoveryView } from '../discovery';
+// A value, so it comes from settings.ts: the discovery index reaches Node's http, which a
+// renderer cannot bundle.
+import { MAX_COMPUTER_NAME } from '../discovery/settings';
 import { NOTIFICATION_PALETTE, type NotificationColor } from '../core';
-import { useApiView } from '../operator/useCoreState';
+import { useApiView, usePeersView } from '../operator/useCoreState';
 import { Button } from '../operator/ui/Button';
 import { Row } from './controls';
 import type { PageProps } from './categories';
@@ -194,5 +198,110 @@ export function QuickMessagesTab({ bridge }: PageProps) {
         </div>
       </div>
     </div>
+  );
+}
+
+/** Peer discovery: the switch, this computer's name, and the other NeoPrompters found. */
+export function PeersTab({ bridge }: PageProps) {
+  const polled = usePeersView(bridge);
+  // What the last save returned is newer than the poll, until the poll catches up.
+  const [saved, setSaved] = useState<DiscoveryView | null>(null);
+  const view = saved ?? polled;
+  useEffect(() => setSaved(null), [polled]);
+  if (!view) return null;
+  return <Peers view={view} onSaved={setSaved} bridge={bridge} />;
+}
+
+function Peers({
+  view,
+  onSaved,
+  bridge,
+}: {
+  view: DiscoveryView;
+  onSaved: (view: DiscoveryView) => void;
+  bridge: PageProps['bridge'];
+}) {
+  const [name, setName] = useState(view.name);
+  useEffect(() => setName(view.name), [view.name]);
+  const save = (change: Partial<DiscoverySettings>) =>
+    void bridge.setDiscoverySettings(change).then(onSaved);
+  const commitName = () => {
+    const clean = name.trim();
+    setName(clean);
+    if (clean !== view.name) save({ name: clean });
+  };
+
+  return (
+    <>
+      <Row
+        title="Find other NeoPrompters"
+        help="Announce this computer on the local network and list the others. Off sends and listens for nothing."
+      >
+        <label>
+          <input
+            type="checkbox"
+            aria-label="Find other NeoPrompters on this network"
+            checked={view.enabled}
+            onChange={(e) => save({ enabled: e.target.checked })}
+          />{' '}
+          On
+        </label>
+      </Row>
+      <Row
+        title="Computer name"
+        help="How other NeoPrompters see this computer. Leave it empty to use the computer's own name."
+      >
+        <input
+          type="text"
+          aria-label="Computer name"
+          placeholder={view.defaultName}
+          maxLength={MAX_COMPUTER_NAME}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          onBlur={commitName}
+          onKeyDown={(e) => e.key === 'Enter' && commitName()}
+        />
+      </Row>
+      <p className="pf-status">This computer: {view.self}</p>
+      {view.error && (
+        <p className="pf-notice" role="status">
+          Couldn't search the network: {view.error}
+        </p>
+      )}
+      {!view.enabled ? (
+        <p className="pf-notice">
+          Off. This computer is not announced, and other NeoPrompters are not listed.
+        </p>
+      ) : view.peers.length === 0 ? (
+        <p className="pf-notice">No other NeoPrompters found on this network.</p>
+      ) : (
+        <ul className="pf-peers">
+          {view.peers.map((peer) => (
+            <li key={peer.id} data-peer>
+              <b>{peer.name}</b>
+              <code>{peer.address}</code>
+              <span>{peer.version}</span>
+              {peer.auth && <Padlock />}
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+function Padlock() {
+  return (
+    <svg
+      role="img"
+      aria-label="Needs a token"
+      viewBox="0 0 16 16"
+      width="14"
+      height="14"
+      fill="currentColor"
+    >
+      <title>Needs a token</title>
+      <path d="M4 7V5a4 4 0 118 0v2h1v8H3V7h1zm2 0h4V5a2 2 0 10-4 0v2z" />
+    </svg>
   );
 }

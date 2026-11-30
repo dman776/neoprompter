@@ -4,7 +4,7 @@ import type { PreferencesBridge } from '../operator/useCoreState';
 import { AppearanceSample, ColorsTab, PresetsTab, ReadingLineTab, TextTab } from './AppearancePage';
 import { ButtonsTab, KeyboardTab } from './ControlsPage';
 import { GeneralPage } from './GeneralPage';
-import { ConnectionTab, QuickMessagesTab } from './NetworkPage';
+import { ConnectionTab, PeersTab, QuickMessagesTab } from './NetworkPage';
 import { NotificationsPage } from './NotificationsPage';
 import { OutputPage } from './OutputPage';
 
@@ -76,10 +76,11 @@ export const CATEGORIES: Category[] = [
   {
     id: 'network',
     label: 'Network',
-    subtitle: 'The Producer page and Companion',
+    subtitle: 'The Producer page, Companion and other NeoPrompters',
     tabs: [
       { id: 'connection', label: 'Connection', Page: ConnectionTab },
       { id: 'quick-messages', label: 'Quick messages', Page: QuickMessagesTab },
+      { id: 'peers', label: 'Peers', Page: PeersTab },
     ],
   },
 ];
