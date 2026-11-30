@@ -117,9 +117,13 @@ The name a NeoPrompter goes by on the network, shown to other Peers. It starts a
 _Avoid_: Hostname, device name, instance name
 
 **Master**:
-A NeoPrompter whose reading position other NeoPrompters follow. A role a Peer can take on in a future follow feature; finding Peers gives no one this role.
+A NeoPrompter that another NeoPrompter is following: it shares its loaded Script, reading position and whether it is playing. Sharing is off until the Operator switches it on, and it needs an access token. A NeoPrompter is never both a Master and a Slave at once.
 _Avoid_: Leader, host, server
 
 **Slave**:
-A NeoPrompter that follows a Master's reading position. A role a Peer can take on in a future follow feature; finding Peers gives no one this role.
+A NeoPrompter that is following one Master: its Output shows the Master's Script at the Master's reading position, in step with it, while it keeps its own Appearance and Output settings. It follows one Master at a time, and the Operator can stop at any moment.
 _Avoid_: Follower, client, mirror
+
+**Followed Script**:
+The Script a Slave is showing because it is following a Master. It lives only while following, is never saved into the Slave's library, and cannot be edited on the Slave.
+_Avoid_: Synced script, remote script, copy
