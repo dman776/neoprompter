@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { Mode, Theme } from '../core';
 import type { OutputBlocked } from '../output-window';
 import { Segment } from './ui/Segment';
@@ -19,6 +20,8 @@ interface HeaderProps {
   onToggleTheme: () => void;
   /** Edit mode's Import button; absent where Import does not belong. */
   onImport?: () => void;
+  /** The note while following a Master (`FollowPill`); absent when it does not. */
+  follow?: ReactNode;
   /** Edit mode's Update notice: a newer published version; absent when there is none to offer. */
   update?: { version: string; current: string; onView: () => void; onSkip: () => void };
 }
@@ -42,6 +45,7 @@ export function Header({
   theme,
   onToggleTheme,
   onImport,
+  follow,
   update,
 }: HeaderProps) {
   return (
@@ -66,6 +70,7 @@ export function Header({
             {BLOCKED_TEXT[outputBlocked]}
           </span>
         )}
+        {follow}
         {update && (
           <span className="update-pill" data-testid="update-notice" role="status">
             <button

@@ -6,6 +6,7 @@ import type { OutputWindowView } from '../output-window';
 import type { UiAction } from '../window-host';
 import type { WatchedFolderView } from '../watched-folder';
 import type { UpdateView } from '../updates';
+import type { FollowClientView } from '../follow';
 import type { PreferencesBridge } from './useCoreState';
 
 /** A monitor view with nothing chosen and the Output not blocked. */
@@ -42,7 +43,15 @@ export interface FakeBridge {
   pushState(state: CoreState): void;
   /** Fires a native menu item at the renderer, as the main process would. */
   menu(action: UiAction): Promise<void>;
+  /** The follow side: push a state to the renderer, and see what it asked for. */
+  follow: {
+    push(view: FollowClientView): void;
+    starts: Array<{ id: string; token?: string }>;
+    stops: number;
+  };
 }
+
+const idleFollowView: FollowClientView = { status: 'idle', master: null, reason: null };
 
 /**
  * A `PreferencesBridge` (a superset of the Operator view's) backed by `core`: commands reach the
@@ -56,6 +65,16 @@ export function createFakeBridge(
   const dispatched: Command[] = [];
   const stateListeners: Array<(s: CoreState) => void> = [];
   const menuListeners: Array<(action: UiAction) => void> = [];
+  const followListeners: Array<(view: FollowClientView) => void> = [];
+  let followView: FollowClientView = idleFollowView;
+  const follow: FakeBridge['follow'] = {
+    starts: [],
+    stops: 0,
+    push(view) {
+      followView = view;
+      act(() => followListeners.forEach((l) => l(view)));
+    },
+  };
   core.subscribe((s) => stateListeners.forEach((l) => act(() => l(s))));
   const bridge: PreferencesBridge = {
     getState: async () => core.getState(),
@@ -99,6 +118,24 @@ export function createFakeBridge(
       followers: [],
       peers: [],
     }),
+    getFollowView: async () => followView,
+    onFollowView: (l) => followListeners.push(l),
+    stopFollowing: async () => {
+      follow.stops += 1;
+      core.dispatch({ type: 'stopFollowing' }); // as the main process does before it answers
+      follow.push(idleFollowView);
+      return idleFollowView;
+    },
+    startFollowing: async (request) => {
+      follow.starts.push(request);
+      const view: FollowClientView = {
+        status: 'following',
+        master: { id: request.id, name: 'FOH Mac' },
+        reason: null,
+      };
+      follow.push(view);
+      return { ok: true, view };
+    },
     getButtonMapping: async () => ({ mapping: { ...defaultButtonMapping }, actions: [] }),
     setButton: async () => ({ mapping: { ...defaultButtonMapping }, actions: [] }),
     onButtonMapping: () => {},
@@ -137,5 +174,6 @@ export function createFakeBridge(
     dispatched,
     pushState: (state) => act(() => stateListeners.forEach((l) => l(state))),
     menu: (action) => act(async () => menuListeners.forEach((l) => l(action))),
+    follow,
   };
 }

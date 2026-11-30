@@ -553,3 +553,87 @@ describe('the follow client: what it remembers', () => {
     expect(seen).toEqual(['connecting', 'following', 'idle']);
   });
 });
+
+describe('the follow client: resuming after a restart', () => {
+  const SAVED = {
+    tokens: { 'master-1': 'abc' },
+    following: { id: 'master-1', name: 'FOH Mac' },
+  };
+
+  it('looks for the Master it was following, says so, and does not connect yet', () => {
+    const { client, transport, scheduler, dispatched, notices } = setup(SAVED);
+    expect(client.resumeSaved()).toBe(true);
+    expect(client.getView()).toEqual({
+      status: 'lost',
+      master: { id: 'master-1', name: 'FOH Mac' },
+      reason: 'Looking for FOH Mac',
+    });
+    expect(transport.streams).toHaveLength(0);
+    expect(scheduler.pending()).toBe(0);
+    expect(dispatched).toEqual([]);
+    expect(notices).toEqual([]);
+  });
+
+  it('connects when discovery finds it, at the address found, with the saved token', async () => {
+    const { client, transport, dispatched, notices } = setup(SAVED);
+    client.resumeSaved();
+    client.masterFound({ id: 'master-1', address: '192.168.1.77', port: 4785 });
+    await settle();
+    expect(transport.streams[0].master).toEqual({
+      id: 'master-1',
+      name: 'FOH Mac',
+      address: '192.168.1.77',
+      port: 4785,
+      token: 'abc',
+    });
+    transport.streams[0].emit('hello', hello);
+    await settle();
+    transport.streams[0].emit('state', state());
+    await settle();
+    expect(client.getView().status).toBe('following');
+    expect(dispatched[0]).toMatchObject({ type: 'startFollowing', name: 'FOH Mac' });
+    expect(notices).toEqual([]);
+  });
+
+  it('ignores a Peer that is not the one it was following', async () => {
+    const { client, transport } = setup(SAVED);
+    client.resumeSaved();
+    client.masterFound({ id: 'someone-else', address: '192.168.1.50', port: 4780 });
+    await settle();
+    expect(transport.streams).toHaveLength(0);
+  });
+
+  it('does not resume without the token, and forgets it was following', () => {
+    const { client, store } = setup({ tokens: {}, following: SAVED.following });
+    expect(client.resumeSaved()).toBe(false);
+    expect(client.getView().status).toBe('idle');
+    expect(store.load().following).toBeNull();
+  });
+
+  it('does not resume when it was not following', () => {
+    const { client } = setup({ tokens: SAVED.tokens, following: null });
+    expect(client.resumeSaved()).toBe(false);
+    expect(client.getView().status).toBe('idle');
+  });
+
+  it('follows at once when the Operator asks for that Master while it is still looking', async () => {
+    const { client, transport } = setup(SAVED);
+    client.resumeSaved();
+    void client.follow({ ...FOH, address: '192.168.1.20', port: 4780, token: 'abc' });
+    await settle();
+    expect(transport.streams).toHaveLength(1);
+    expect(transport.streams[0].master.address).toBe('192.168.1.20');
+  });
+
+  it('stops looking, and forgets it, when the Operator stops', async () => {
+    const { client, store, transport, scheduler } = setup(SAVED);
+    client.resumeSaved();
+    await client.stop();
+    expect(client.getView().status).toBe('idle');
+    expect(store.load().following).toBeNull();
+    client.masterFound({ id: 'master-1', address: '192.168.1.77', port: 4785 });
+    await settle();
+    expect(transport.streams).toHaveLength(0);
+    expect(scheduler.pending()).toBe(0);
+  });
+});

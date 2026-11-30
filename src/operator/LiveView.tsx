@@ -143,6 +143,7 @@ export function LiveView({
     d.pending = 0;
   };
   const startHandDrag = (event: ReactPointerEvent) => {
+    if (latest.current.following) return; // the Master moves the Script, not a hand
     if (event.button !== 0 || (event.target as HTMLElement).closest('.live-fix')) return;
     handDrag.current = {
       startY: event.clientY,
@@ -209,7 +210,9 @@ export function LiveView({
   };
   const turnRound = (event: ReactMouseEvent) => {
     const now = latest.current;
-    if (event.button !== 1 || now.mode !== 'run' || isOwnControl(event.target)) return;
+    // Following: which way it plays is the Master's.
+    if (now.following || event.button !== 1 || now.mode !== 'run' || isOwnControl(event.target))
+      return;
     event.preventDefault();
     dispatch({
       type: 'setDirection',
@@ -223,6 +226,8 @@ export function LiveView({
     const onWheel = (event: WheelEvent) => {
       // Not passive, so the page behind never scrolls with it.
       event.preventDefault();
+      // Following: where it reads and how fast are the Master's.
+      if (latest.current.following) return;
       const px =
         event.deltaMode === 1
           ? event.deltaY * 16

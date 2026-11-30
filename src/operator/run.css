@@ -475,3 +475,18 @@
 .live-scrollbar[data-dragging='true'] .live-scrollbar-thumb {
   background: rgba(255, 255, 255, 0.72);
 }
+
+/* Following a Master: what is the Master's to control is shown, but dimmed and inactive. */
+.run [inert] {
+  opacity: 0.45;
+  filter: saturate(0.5);
+}
+
+/* These wrappers hold one part of the transport row; they must not change its layout. */
+.run-held {
+  display: contents;
+}
+.run .run-held[inert] > * {
+  opacity: 0.45;
+  filter: saturate(0.5);
+}

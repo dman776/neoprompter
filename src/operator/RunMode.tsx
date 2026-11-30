@@ -28,9 +28,11 @@ export function RunMode({
   const outputView = useOutputView(bridge);
   const apiView = useApiView(bridge);
   useKeyBindings(state, bridge);
+  // Following a Master: the transport, the speed and the scrolling are its, so they go inactive.
+  const held = state.following !== null;
   return (
     <div className="run" data-collapsed={columnCollapsed ? 'true' : undefined}>
-      <div className="run-slot run-slot-meter" data-slot="speed-meter">
+      <div className="run-slot run-slot-meter" data-slot="speed-meter" inert={held}>
         <SpeedMeter state={state} dispatch={bridge.dispatch} />
       </div>
       <div className="run-center">
@@ -39,12 +41,13 @@ export function RunMode({
             state={state}
             dispatch={bridge.dispatch}
             outputShowing={state.outputOn && !outputBlocked}
-            scrollbar
+            scrollbar={!held}
           />
         </div>
         <Transport
           state={state}
           dispatch={bridge.dispatch}
+          held={held}
           // Shown by the stylesheet when the right-hand column is collapsed or does not fit.
           lock={
             <ScriptLock
@@ -57,7 +60,7 @@ export function RunMode({
       </div>
       {!columnCollapsed && (
         <aside className="run-side">
-          <div className="run-slot" data-slot="script-lock">
+          <div className="run-slot" data-slot="script-lock" inert={held}>
             <ScriptLock
               unlocked={state.unlocked}
               onChange={(unlocked) => bridge.dispatch({ type: 'setUnlocked', unlocked })}

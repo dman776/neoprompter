@@ -15,6 +15,7 @@ import type { UiAction } from '../window-host';
 import type { WatchedFolderView } from '../watched-folder';
 import type { UpdateView } from '../updates';
 import type { DiscoveryChange, PeersView } from '../discovery';
+import type { FollowClientView, FollowStartResult } from '../follow';
 
 /** What an Import tells the Operator; `ok: false` says plainly why the file could not be imported. */
 export interface ImportOutcome {
@@ -45,6 +46,10 @@ export interface CoreBridge {
   onUpdateView?(listener: (view: UpdateView) => void): void;
   skipUpdate?(): Promise<UpdateView>;
   openUpdatePage?(): void;
+  /** Whether this NeoPrompter follows a Master, and how it is going. Absent in a bridge that has none. */
+  getFollowView?(): Promise<FollowClientView>;
+  onFollowView?(listener: (view: FollowClientView) => void): void;
+  stopFollowing?(): Promise<FollowClientView>;
   /** Says the view is ready; resolves to a report that came before it was (once), or null. */
   takeWatchedFolderNotice?(): Promise<ImportOutcome | null>;
 }
@@ -65,6 +70,10 @@ export interface PreferencesBridge extends CoreBridge {
   resetKeys(): Promise<KeyBindingsView>;
   setApiSettings(settings: ApiSettings): Promise<ApiView>;
   getPeersView(): Promise<PeersView>;
+  startFollowing(request: { id: string; token?: string }): Promise<FollowStartResult>;
+  getFollowView(): Promise<FollowClientView>;
+  onFollowView(listener: (view: FollowClientView) => void): void;
+  stopFollowing(): Promise<FollowClientView>;
   setDiscoverySettings(change: DiscoveryChange): Promise<PeersView>;
   getQuickMessages(): Promise<QuickMessage[]>;
   setQuickMessages(messages: QuickMessage[]): Promise<QuickMessage[]>;
@@ -121,6 +130,21 @@ function usePolled<T>(ask: () => Promise<T>, ms: number, enabled = true): T | nu
 /** The Output window's view (monitors, which is chosen), kept fresh for the status panel. */
 export function useOutputView(bridge: CoreBridge): OutputWindowView | null {
   return usePolled(bridge.getOutputView, BLOCKED_POLL_MS);
+}
+
+const idleFollow: FollowClientView = { status: 'idle', master: null, reason: null };
+/** Whether this NeoPrompter follows a Master, and how it is going; idle until the main process says. */
+export function useFollowView(bridge: CoreBridge): FollowClientView {
+  const [view, setView] = useState<FollowClientView>(idleFollow);
+  useEffect(() => {
+    let live = true;
+    bridge.onFollowView?.((v) => live && setView(v));
+    void bridge.getFollowView?.().then((v) => live && setView(v));
+    return () => {
+      live = false;
+    };
+  }, [bridge]);
+  return view;
 }
 
 /** The Peers on the network and this computer's name, kept fresh while the list is open. */

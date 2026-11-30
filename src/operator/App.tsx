@@ -6,11 +6,13 @@ import {
   useMenuActions,
   useWatchedFolderNotices,
   useOutputBlocked,
+  useFollowView,
   useUpdateView,
   type CoreBridge,
   type ImportOutcome,
 } from './useCoreState';
 import { Header } from './Header';
+import { ConfirmStopFollowing, FollowPill } from './FollowPill';
 import { EditMode } from './EditMode';
 import { StatusBar } from './StatusBar';
 import { Notifications } from './Notifications';
@@ -39,13 +41,29 @@ export function App({ bridge }: { bridge: CoreBridge }) {
     }
   };
   const update = useUpdateView(bridge);
+  const follow = useFollowView(bridge);
+  // Still following while connecting or lost; only idle and refused mean it is not.
+  const followingNow = ['connecting', 'following', 'lost'].includes(follow.status);
+  const [askStop, setAskStop] = useState(false);
+  const stopFollowing = () => void bridge.stopFollowing?.();
   const [notice, setNotice] = useState<ImportOutcome | null>(null);
   const editorHandle = useRef<EditorHandle | null>(null);
   const saveRejected = (message: string) => setNotice({ ok: false, message });
   // Typing waits up to 300 ms before it is saved, so send it before the mode (and the lock) changes.
   const changeMode = (mode: Mode) => {
+    // Edit mode ends following (the Script there is the Slave's own), so ask before leaving Run mode.
+    if (mode === 'edit' && followingNow && latest.current?.mode === 'run') {
+      setAskStop(true);
+      return;
+    }
     editorHandle.current?.flush();
     bridge.dispatch({ type: 'setMode', mode });
+  };
+  const stopAndEdit = async () => {
+    setAskStop(false);
+    await bridge.stopFollowing?.();
+    editorHandle.current?.flush();
+    bridge.dispatch({ type: 'setMode', mode: 'edit' });
   };
   // Import adds to the library, which Run mode locks, so it belongs to Edit mode only.
   const runImport = () => {
@@ -82,6 +100,13 @@ export function App({ bridge }: { bridge: CoreBridge }) {
         theme={state.theme}
         onToggleTheme={toggleTheme}
         onImport={state.mode === 'edit' && bridge.importScript ? runImport : undefined}
+        follow={
+          <FollowPill
+            view={follow}
+            masterEditing={state.following?.masterEditing === true}
+            onStop={stopFollowing}
+          />
+        }
         update={
           state.mode === 'edit' && update?.available
             ? {
@@ -124,6 +149,13 @@ export function App({ bridge }: { bridge: CoreBridge }) {
           />
         )}
       </main>
+      {askStop && (
+        <ConfirmStopFollowing
+          name={follow.master?.name ?? 'the Master'}
+          onStop={() => void stopAndEdit()}
+          onStay={() => setAskStop(false)}
+        />
+      )}
       <StatusBar state={state} />
       <Notifications notifications={state.notifications} dispatch={bridge.dispatch} />
     </div>
