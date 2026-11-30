@@ -18,11 +18,21 @@ import {
   type QuickMessageStore,
 } from '../api/producer';
 import type { Core } from '../core';
+import { createFollowRoutes } from '../api/follow';
 
 /** What the controller tells Peer discovery: where the API is, or that it is gone. */
 export interface ApiPresence {
   announce(a: { port: number; auth: boolean }): Promise<void>;
   withdraw(): Promise<void>;
+}
+
+/** What the controller needs to let other NeoPrompters follow this one (ADR 0007). */
+export interface FollowSharing {
+  /** Sharing is on in Preferences (which needs a token), so the follow routes may answer. */
+  isSharing(): boolean;
+  identity(): { id: string; name: string };
+  /** Only tests change this. */
+  heartbeatMs?: number;
 }
 
 /** Owns the running API server: starts it from saved settings and restarts it when they change. */
@@ -33,7 +43,9 @@ export function createApiController(
   interfaces: () => NetworkInterfaces = os.networkInterfaces,
   version?: string,
   discovery?: ApiPresence,
+  follow?: FollowSharing,
 ) {
+  const followRoutes = follow && createFollowRoutes({ core, ...follow });
   let settings = store.load();
   let server: ApiServer | null = null;
   let error: string | null = null;
@@ -46,12 +58,13 @@ export function createApiController(
   }
 
   async function startup(): Promise<void> {
+    followRoutes?.closeAll('The API moved to another port');
     await server?.stop();
     server = createApiServer({
       core,
       port: settings.port,
       token: settings.token,
-      extraRoutes: createProducerRoutes(quickMessages),
+      extraRoutes: [...createProducerRoutes(quickMessages), ...(followRoutes?.routes ?? [])],
       version,
     });
     try {
@@ -74,6 +87,8 @@ export function createApiController(
     startup,
     getView: view,
     getQuickMessages: (): QuickMessage[] => quickMessages.load(),
+    /** Names of the NeoPrompters following this one now. */
+    getFollowers: (): string[] => followRoutes?.followers() ?? [],
     /** Saves the list the Producer page shows: trimmed, no blanks or repeats, within the limits. */
     async setQuickMessages(messages: Array<string | QuickMessage>): Promise<QuickMessage[]> {
       const clean = (normalizeQuickMessages(messages) ?? [])
@@ -95,6 +110,7 @@ export function createApiController(
       return view();
     },
     stop: async () => {
+      followRoutes?.closeAll('This NeoPrompter is closing');
       await server?.stop();
       await discovery?.withdraw();
     },

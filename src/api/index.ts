@@ -45,10 +45,20 @@ export interface ApiRequest {
   query: URLSearchParams;
   /** Raw request body (empty for GET), capped at `maxBodyBytes`. */
   body: string;
+  headers: Record<string, string | string[] | undefined>;
+}
+/** A server-sent event stream a route keeps open. */
+export interface EventStream {
+  send(event: string, data: unknown): void;
+  end(): void;
+  /** Called once when the stream ends, from either side. */
+  onClose(listener: () => void): void;
 }
 export interface ApiResponse {
   json(status: number, body: unknown): void;
   send(status: number, contentType: string, body: string): void;
+  /** Answers 200 with an event stream and keeps the connection open. */
+  stream(): EventStream;
 }
 export interface Route {
   method: 'GET' | 'POST';
@@ -106,6 +116,38 @@ export interface ApiServer {
   start(): Promise<{ port: number; host: string }>;
   stop(): Promise<void>;
   setToken(token: string): void;
+}
+
+function openStream(httpRes: http.ServerResponse): EventStream {
+  httpRes.writeHead(200, {
+    'content-type': 'text/event-stream; charset=utf-8',
+    'cache-control': 'no-store, no-transform',
+    connection: 'keep-alive',
+    'x-accel-buffering': 'no',
+  });
+  httpRes.flushHeaders();
+  const listeners: Array<() => void> = [];
+  let closed = false;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    listeners.forEach((l) => l());
+  };
+  httpRes.on('close', close);
+  return {
+    send(event, data) {
+      if (closed || httpRes.writableEnded || httpRes.destroyed) return;
+      httpRes.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    },
+    end() {
+      if (!httpRes.writableEnded) httpRes.end();
+      close();
+    },
+    onClose(listener) {
+      if (closed) listener();
+      else listeners.push(listener);
+    },
+  };
 }
 
 function tokensMatch(given: string, expected: string): boolean {
@@ -255,8 +297,18 @@ export function createApiServer(options: ApiServerOptions): ApiServer {
       if (tooBig) return json(413, { error: `Body larger than ${maxBody} bytes` });
       try {
         route.handler(
-          { method: route.method, path: url.pathname, query: url.searchParams, body },
-          { json: (s, b) => json(s, b), send: (s, t, b) => send(s, t, b) },
+          {
+            method: route.method,
+            path: url.pathname,
+            query: url.searchParams,
+            body,
+            headers: req.headers,
+          },
+          {
+            json: (s, b) => json(s, b),
+            send: (s, t, b) => send(s, t, b),
+            stream: () => openStream(httpRes),
+          },
         );
       } catch {
         json(500, { error: 'Internal error' });

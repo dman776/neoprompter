@@ -14,7 +14,7 @@ import type {
 import type { UiAction } from '../window-host';
 import type { WatchedFolderView } from '../watched-folder';
 import type { UpdateView } from '../updates';
-import type { DiscoveryChange, DiscoveryView } from '../discovery';
+import type { DiscoveryChange, PeersView } from '../discovery';
 
 /** What an Import tells the Operator; `ok: false` says plainly why the file could not be imported. */
 export interface ImportOutcome {
@@ -64,8 +64,8 @@ export interface PreferencesBridge extends CoreBridge {
   removeKey(action: ActionId, key: KeyChord): Promise<KeyBindingsView>;
   resetKeys(): Promise<KeyBindingsView>;
   setApiSettings(settings: ApiSettings): Promise<ApiView>;
-  getPeersView(): Promise<DiscoveryView>;
-  setDiscoverySettings(change: DiscoveryChange): Promise<DiscoveryView>;
+  getPeersView(): Promise<PeersView>;
+  setDiscoverySettings(change: DiscoveryChange): Promise<PeersView>;
   getQuickMessages(): Promise<QuickMessage[]>;
   setQuickMessages(messages: QuickMessage[]): Promise<QuickMessage[]>;
   getVersion(): Promise<string>;
@@ -124,7 +124,7 @@ export function useOutputView(bridge: CoreBridge): OutputWindowView | null {
 }
 
 /** The Peers on the network and this computer's name, kept fresh while the list is open. */
-export function usePeersView(bridge: PreferencesBridge): DiscoveryView | null {
+export function usePeersView(bridge: PreferencesBridge): PeersView | null {
   return usePolled(bridge.getPeersView, PEERS_POLL_MS);
 }
 

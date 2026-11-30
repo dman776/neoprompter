@@ -20,6 +20,7 @@ import {
   isNotificationColor,
   type Command,
   type CoreState,
+  type FollowView,
   type NotificationColor,
   type Mode,
   type OpenInMode,
@@ -57,6 +58,8 @@ export interface Core {
   dispatch(command: Command): void;
   /** Current state, with position brought up to date from the clock. */
   getState(): CoreState;
+  /** Where the Script is read and how fast it moves, in terms that do not depend on wrapping. */
+  getFollowView(): FollowView;
   /** Called after every command that changes state. Returns an unsubscribe function. */
   subscribe(listener: (state: CoreState) => void): () => void;
 }
@@ -643,6 +646,23 @@ export function createCore(options: CoreOptions = {}): Core {
       tick();
       if (playing && clock.now() - lastSave >= SAVE_INTERVAL_MS) autosave();
       return snapshot();
+    },
+    getFollowView() {
+      tick();
+      const index = toLineIndex(position);
+      const inScript = index >= 0 && index < extents.length;
+      const line = index < 0 ? 0 : Math.floor(index);
+      // A Script line is `extents[line]` visual lines tall; the lead-in and the end have no wrapping.
+      const height = inScript ? extents[line] : 1;
+      return {
+        revision: scriptRevision,
+        mode,
+        playing,
+        direction: direction < 0 ? 'reverse' : 'forward',
+        speedLevel,
+        anchor: { line, fraction: index - line },
+        rate: playing ? (direction * speedLevel * LINES_PER_SECOND_PER_LEVEL) / height : 0,
+      };
     },
     subscribe(listener) {
       listeners.add(listener);

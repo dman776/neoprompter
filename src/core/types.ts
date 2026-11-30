@@ -36,6 +36,24 @@ export type OpenInMode = 'last' | Mode;
 /** Which way the Script is playing. It is always forward when it is not playing. */
 export type Direction = 'forward' | 'reverse';
 
+/**
+ * What a Master tells a Slave about where it reads (`Core.getFollowView`). The position is a Script
+ * line and how far into it, not visual lines, so a Slave that wraps the text differently reads
+ * the same words. For a position before the first line (the lead-in) `line` is 0 and `fraction`
+ * is negative.
+ */
+export interface FollowView {
+  /** Bumps whenever the Script's content changes; a Slave fetches the Script again on a new one. */
+  revision: number;
+  mode: Mode;
+  playing: boolean;
+  direction: Direction;
+  speedLevel: number;
+  anchor: { line: number; fraction: number };
+  /** Script lines per second at the anchor, negative in reverse, 0 when not playing. */
+  rate: number;
+}
+
 /** Commands go in. Every input and surface (Operator view, shuttle, keyboard, API) uses these. */
 export type Command =
   /** Plays forward unless `direction` says to play in reverse (Shift+Space). Playing again the other way turns round. */
