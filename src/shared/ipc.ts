@@ -24,6 +24,14 @@ export const IPC = {
   peersGet: 'discovery:peers',
   /** renderer -> main (invoke): switch Peer discovery on or off, or change the Computer name; returns the new view */
   peersSet: 'discovery:set',
+  /** renderer -> main (invoke): follow a Peer, `{ id, token? }`; returns `{ ok, view?, needsToken?, message? }` */
+  followStart: 'follow:start',
+  /** renderer -> main (invoke): stop following, returns the new view */
+  followStop: 'follow:stop',
+  /** renderer -> main (invoke): whether this NeoPrompter follows a Master, and how it is going */
+  followGet: 'follow:get',
+  /** main -> renderers: the follow view changed */
+  followView: 'follow:view',
   /** renderer -> main (invoke): the Producer page's Quick messages */
   quickMessagesGet: 'api:quick-messages-get',
   /** renderer -> main (invoke): save the Quick messages, returns the list as saved */

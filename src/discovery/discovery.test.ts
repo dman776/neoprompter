@@ -51,6 +51,7 @@ describe('Peer discovery', () => {
         id: 'foh-1',
         name: 'FOH-Mac',
         address: '192.168.1.20',
+        port: 4780,
         version: '0.4.3',
         auth: false,
         followable: false,
@@ -590,6 +591,68 @@ describe('Peer discovery', () => {
       const peer = discovery.getView().peers[0];
       expect(peer.followable).toBe(false);
       expect(peer.followNote).toContain('newer version');
+    });
+  });
+
+  describe('Peers: where to reach them', () => {
+    it('gives the port a Peer announced, so it can be followed', () => {
+      const { transport, discovery } = setup();
+      discovery.start();
+      transport.hear({ ...FOH, port: 4791 });
+      expect(discovery.getView().peers[0].port).toBe(4791);
+    });
+  });
+
+  describe('while this NeoPrompter follows another', () => {
+    async function sharing() {
+      const s = setup({ sharing: true });
+      await s.discovery.start();
+      await s.discovery.announce({ port: 4780, auth: true });
+      return s;
+    }
+
+    it('stops saying it can be followed, so nobody follows a Slave', async () => {
+      const { transport, discovery } = await sharing();
+      expect(transport.announced.at(-1)).toMatchObject({ follow: 1 });
+      await discovery.setFollowing(true);
+      expect(transport.announced.at(-1)).toMatchObject({ follow: null, auth: true });
+    });
+
+    it('is not sharing, and cannot share, but keeps what the Operator chose', async () => {
+      const { discovery, store } = await sharing();
+      await discovery.setFollowing(true);
+      expect(discovery.getView()).toMatchObject({
+        sharing: false,
+        canShare: false,
+        followingAnother: true,
+      });
+      expect(store.load().sharing).toBe(true);
+    });
+
+    it('refuses to switch sharing on, and does not forget it was off', async () => {
+      const { discovery, store, transport } = setup();
+      await discovery.start();
+      await discovery.announce({ port: 4780, auth: true });
+      await discovery.setFollowing(true);
+      await discovery.apply({ sharing: true });
+      expect(store.load().sharing).toBe(false);
+      expect(transport.announced.at(-1)?.follow).toBeNull();
+    });
+
+    it('goes back to sharing when it stops following', async () => {
+      const { transport, discovery } = await sharing();
+      await discovery.setFollowing(true);
+      await discovery.setFollowing(false);
+      expect(discovery.getView()).toMatchObject({ sharing: true, followingAnother: false });
+      expect(transport.announced.at(-1)).toMatchObject({ follow: 1 });
+    });
+
+    it('says nothing new when told it is following twice', async () => {
+      const { transport, discovery } = await sharing();
+      await discovery.setFollowing(true);
+      const count = transport.announced.length;
+      await discovery.setFollowing(true);
+      expect(transport.announced).toHaveLength(count);
     });
   });
 });
