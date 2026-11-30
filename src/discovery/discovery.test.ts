@@ -14,22 +14,26 @@ const FOH = {
   port: 4780,
   version: '0.4.3',
   auth: false,
+  follow: null,
   addresses: ['192.168.1.20'],
 };
 
-function setup(saved?: Partial<DiscoverySettings>) {
+function make(store: ReturnType<typeof createMemoryDiscoverySettingsStore>, newId = () => 'me') {
   const transport = createFakeTransport();
   const clock = createFakeClock();
-  const store = createMemoryDiscoverySettingsStore(saved);
   const discovery = createDiscovery({
     transport,
     clock,
-    id: 'me',
+    newId,
     defaultName: 'Booth',
     version: '0.4.3',
     store,
   });
   return { transport, clock, discovery, store };
+}
+
+function setup(saved?: Partial<DiscoverySettings>) {
+  return make(createMemoryDiscoverySettingsStore(saved));
 }
 
 describe('Peer discovery', () => {
@@ -43,7 +47,15 @@ describe('Peer discovery', () => {
     discovery.start();
     transport.hear(FOH);
     expect(discovery.getView().peers).toEqual([
-      { id: 'foh-1', name: 'FOH-Mac', address: '192.168.1.20', version: '0.4.3', auth: false },
+      {
+        id: 'foh-1',
+        name: 'FOH-Mac',
+        address: '192.168.1.20',
+        version: '0.4.3',
+        auth: false,
+        followable: false,
+        followNote: expect.any(String),
+      },
     ]);
   });
 
@@ -90,7 +102,7 @@ describe('Peer discovery', () => {
       await discovery.start();
       await discovery.announce({ port: 4780, auth: true });
       expect(transport.announced).toEqual([
-        { id: 'me', name: 'Booth', port: 4780, version: '0.4.3', auth: true },
+        { id: 'me', name: 'Booth', port: 4780, version: '0.4.3', auth: true, follow: null },
       ]);
     });
 
@@ -207,7 +219,7 @@ describe('Peer discovery', () => {
     it('saves what it was given', async () => {
       const { discovery, store } = setup();
       await discovery.apply({ name: 'FOH', enabled: false });
-      expect(store.load()).toEqual({ enabled: false, name: 'FOH' });
+      expect(store.load()).toEqual({ id: 'me', enabled: false, name: 'FOH', sharing: false });
     });
 
     it('announces under a new name after a goodbye for the old one', async () => {
@@ -279,6 +291,7 @@ describe('Peer discovery', () => {
         port: 4781,
         version: '0.4.3',
         auth: false,
+        follow: null,
       });
     });
 
@@ -355,6 +368,7 @@ describe('Peer discovery', () => {
         port: 4780,
         version: '0.4.3',
         auth: true,
+        follow: null,
       });
       expect(discovery.getView().error).toBeNull();
     });
@@ -437,6 +451,136 @@ describe('Peer discovery', () => {
       };
       await discovery.networkChanged();
       expect(transport.browses).toBe(2);
+    });
+  });
+
+  describe('the id', () => {
+    it('makes one on the first run, saves it and announces it', async () => {
+      const { transport, discovery, store } = setup();
+      await discovery.start();
+      await discovery.announce({ port: 4780, auth: false });
+      expect(transport.announced[0].id).toBe('me');
+      expect(store.load().id).toBe('me');
+    });
+
+    it('keeps a saved id and does not make another', async () => {
+      const made: string[] = [];
+      const store = createMemoryDiscoverySettingsStore({ id: 'saved-1' });
+      const { transport, discovery } = make(store, () => (made.push('x'), 'other'));
+      await discovery.start();
+      await discovery.announce({ port: 4780, auth: false });
+      expect(transport.announced[0].id).toBe('saved-1');
+      expect(made).toEqual([]);
+    });
+
+    it('is the same on the next launch', async () => {
+      const store = createMemoryDiscoverySettingsStore();
+      const first = make(store, () => 'first');
+      await first.discovery.start();
+      await first.discovery.announce({ port: 4780, auth: false });
+      const second = make(store, () => 'second');
+      await second.discovery.start();
+      await second.discovery.announce({ port: 4780, auth: false });
+      expect(second.transport.announced[0].id).toBe('first');
+    });
+
+    it('cannot be changed from Preferences', async () => {
+      const { discovery, store } = setup();
+      await discovery.apply({ id: 'hacked' } as never);
+      expect(store.load().id).toBe('me');
+    });
+  });
+
+  describe('sharing', () => {
+    async function running(auth: boolean, saved?: Partial<DiscoverySettings>) {
+      const s = setup(saved);
+      await s.discovery.start();
+      await s.discovery.announce({ port: 4780, auth });
+      return s;
+    }
+
+    it('is off by default, and cannot be switched on without a token', async () => {
+      const { discovery } = await running(false);
+      expect(discovery.getView()).toMatchObject({ sharing: false, canShare: false });
+      expect((await discovery.apply({ sharing: true })).sharing).toBe(false);
+    });
+
+    it('can be switched on once a token is set, and says so on the network', async () => {
+      const { transport, discovery } = await running(true);
+      expect(discovery.getView().canShare).toBe(true);
+      expect((await discovery.apply({ sharing: true })).sharing).toBe(true);
+      expect(transport.announced.at(-1)).toMatchObject({ auth: true, follow: 1 });
+      expect(transport.withdrawals).toBe(1);
+    });
+
+    it('does not announce that it can be followed while sharing is off', async () => {
+      const { transport } = await running(true);
+      expect(transport.announced[0].follow).toBeNull();
+    });
+
+    it('stops saying so when it is switched off', async () => {
+      const { transport, discovery } = await running(true);
+      await discovery.apply({ sharing: true });
+      await discovery.apply({ sharing: false });
+      expect(transport.announced.at(-1)).toMatchObject({ follow: null });
+    });
+
+    it('is switched off, saved off and announced without it when the token is cleared', async () => {
+      const { transport, discovery, store } = await running(true);
+      await discovery.apply({ sharing: true });
+      await discovery.announce({ port: 4780, auth: false });
+      expect(discovery.getView()).toMatchObject({ sharing: false, canShare: false });
+      expect(store.load().sharing).toBe(false);
+      expect(transport.announced.at(-1)).toMatchObject({ auth: false, follow: null });
+    });
+
+    it('is kept across a restart while the token is still set', async () => {
+      const { transport } = await running(true, { sharing: true });
+      expect(transport.announced[0]).toMatchObject({ follow: 1 });
+    });
+
+    it('is switched off at start when the token was cleared while the app was closed', async () => {
+      const { transport, store } = await running(false, { sharing: true });
+      expect(transport.announced[0]).toMatchObject({ follow: null });
+      expect(store.load().sharing).toBe(false);
+    });
+
+    it('says nothing about it while the API is not running', async () => {
+      const { transport, discovery } = await running(true, { sharing: true });
+      await discovery.withdraw();
+      expect(transport.withdrawals).toBe(1);
+      expect(transport.announced).toHaveLength(1);
+    });
+  });
+
+  describe('Peers that can be followed', () => {
+    it('can follow a Peer that shares in a version it knows', () => {
+      const { transport, discovery } = setup();
+      discovery.start();
+      transport.hear({ ...FOH, follow: 1 });
+      expect(discovery.getView().peers[0]).toMatchObject({
+        followable: true,
+        followNote: 'Can be followed',
+      });
+    });
+
+    it('says why a Peer that announces no sharing cannot be followed', () => {
+      const { transport, discovery } = setup();
+      discovery.start();
+      transport.hear({ ...FOH, follow: null });
+      const peer = discovery.getView().peers[0];
+      expect(peer.followable).toBe(false);
+      expect(peer.followNote).toContain('sharing is off');
+      expect(peer.followNote).toContain('older');
+    });
+
+    it('says a Peer needs a newer version when it shares in one this app does not know', () => {
+      const { transport, discovery } = setup();
+      discovery.start();
+      transport.hear({ ...FOH, follow: 2 });
+      const peer = discovery.getView().peers[0];
+      expect(peer.followable).toBe(false);
+      expect(peer.followNote).toContain('newer version');
     });
   });
 });

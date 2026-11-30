@@ -10,6 +10,8 @@ export interface Announcement {
   version: string;
   /** An API token is set (the token itself is never announced). */
   auth: boolean;
+  /** The version of following this NeoPrompter can be followed in, or null when it is not sharing. */
+  follow: number | null;
 }
 
 /** Another NeoPrompter as the network reported it. */
@@ -40,6 +42,10 @@ export interface PeerView {
   address: string;
   version: string;
   auth: boolean;
+  /** This app can follow it now: it shares, in a version this app speaks. */
+  followable: boolean;
+  /** In plain words, for the Peers list. */
+  followNote: string;
 }
 
 export interface DiscoveryView {
@@ -51,6 +57,10 @@ export interface DiscoveryView {
   self: string;
   /** The computer's own name, which an empty Computer name falls back to. */
   defaultName: string;
+  /** Other NeoPrompters may follow this one. */
+  sharing: boolean;
+  /** Sharing can be switched on: an access token is set. */
+  canShare: boolean;
   /** Why the network cannot be searched, in plain words; null while it can. */
   error: string | null;
   peers: PeerView[];
@@ -59,8 +69,9 @@ export interface DiscoveryView {
 export * from './settings';
 import {
   createMemoryDiscoverySettingsStore,
+  FOLLOW_PROTOCOL,
   normalizeDiscoverySettings,
-  type DiscoverySettings,
+  type DiscoveryChange,
   type DiscoverySettingsStore,
 } from './settings';
 
@@ -81,6 +92,18 @@ export function describeNetworkError(reason: string): string {
   return reason;
 }
 
+/** What the Peers list says about following a Peer, from the `follow` version it announced. */
+function followState(follow: number | null): { followable: boolean; followNote: string } {
+  if (follow === FOLLOW_PROTOCOL) return { followable: true, followNote: 'Can be followed' };
+  if (follow !== null && follow > FOLLOW_PROTOCOL) {
+    return { followable: false, followNote: 'Needs a newer version of NeoPrompter here' };
+  }
+  return {
+    followable: false,
+    followNote: 'Cannot be followed: sharing is off, or it is an older version',
+  };
+}
+
 export const DEFAULT_REQUERY_MS = 60_000;
 export const DEFAULT_MISSED_ROUNDS = 3;
 
@@ -95,7 +118,8 @@ function bestAddress(addresses: string[]): string | undefined {
 export function createDiscovery(deps: {
   transport: DiscoveryTransport;
   clock: Clock;
-  id: string;
+  /** Makes this install's id, once, when none is saved. */
+  newId: () => string;
   /** The computer's own name, used until the Operator types a Computer name. */
   defaultName: string;
   version: string;
@@ -108,6 +132,12 @@ export function createDiscovery(deps: {
   const missedRounds = deps.missedRounds ?? DEFAULT_MISSED_ROUNDS;
   const store = deps.store ?? createMemoryDiscoverySettingsStore();
   let settings = normalizeDiscoverySettings(store.load());
+  if (!settings.id) {
+    settings = { ...settings, id: deps.newId() };
+    store.save(settings);
+  }
+  /** An access token is set, as the API last said; sharing needs one. */
+  let tokenSet = false;
   const peers = new Map<string, PeerView>();
   const lastHeard = new Map<string, number>();
   /** What the API wants announced (null while it is not listening), whether or not we are on. */
@@ -122,11 +152,18 @@ export function createDiscovery(deps: {
   const listener: DiscoveryListener = {
     seen(p) {
       error = null; // hearing anyone proves the network works
-      if (p.id === deps.id) return;
+      if (p.id === settings.id) return;
       const address = bestAddress(p.addresses);
       if (!address) return;
       lastHeard.set(p.id, deps.clock.now());
-      peers.set(p.id, { id: p.id, name: p.name, address, version: p.version, auth: p.auth });
+      peers.set(p.id, {
+        id: p.id,
+        name: p.name,
+        address,
+        version: p.version,
+        auth: p.auth,
+        ...followState(p.follow),
+      });
     },
     gone(id) {
       peers.delete(id);
@@ -162,10 +199,11 @@ export function createDiscovery(deps: {
         deps.transport.browse(listener);
       }
       const next: Announcement | null = wanted && {
-        id: deps.id,
+        id: settings.id,
         name: selfName(),
         version: deps.version,
         ...wanted,
+        follow: settings.sharing && wanted.auth ? FOLLOW_PROTOCOL : null,
       };
       const same = announced && next && JSON.stringify(announced) === JSON.stringify(next);
       if (same || (!announced && !next)) return;
@@ -206,6 +244,8 @@ export function createDiscovery(deps: {
     self: selfName(),
     error,
     defaultName: deps.defaultName,
+    sharing: settings.sharing,
+    canShare: tokenSet,
     peers: [...peers.values()].sort((a, b) => a.name.localeCompare(b.name)),
   });
 
@@ -215,14 +255,26 @@ export function createDiscovery(deps: {
       await reconcile();
     },
     /** Saves a change from Preferences and puts it on the network at once. */
-    async apply(change: Partial<DiscoverySettings>): Promise<DiscoveryView> {
-      settings = normalizeDiscoverySettings({ ...settings, ...change });
+    async apply(change: DiscoveryChange): Promise<DiscoveryView> {
+      const { enabled, name, sharing } = change;
+      settings = normalizeDiscoverySettings({
+        ...settings,
+        ...(enabled !== undefined && { enabled }),
+        ...(name !== undefined && { name }),
+        ...(sharing !== undefined && { sharing: sharing && tokenSet }),
+      });
       store.save(settings);
       await reconcile();
       return view();
     },
     /** Says where the API listens; a changed port or token gets a goodbye for the old one first. */
     async announce(next: { port: number; auth: boolean }): Promise<void> {
+      tokenSet = next.auth;
+      if (!next.auth && settings.sharing) {
+        // Clearing the token ends sharing: there is nothing left to keep a Script private with.
+        settings = { ...settings, sharing: false };
+        store.save(settings);
+      }
       wanted = next;
       await reconcile();
     },
