@@ -122,8 +122,9 @@ describe('API controller', () => {
   describe('sharing with Slaves', () => {
     const auth = { authorization: 'Bearer abc' };
     function sharing(flag = { on: true }, port = (PORT += 3), token = 'abc') {
+      const core = createCore({ clock: createFakeClock() });
       const controller = createApiController(
-        createCore({ clock: createFakeClock() }),
+        core,
         createMemoryApiSettingsStore({ port, token }),
         createMemoryQuickMessageStore(),
         () => ({}),
@@ -136,8 +137,65 @@ describe('API controller', () => {
         },
       );
       controllers.push(controller);
-      return { controller, flag, base: `http://127.0.0.1:${port}` };
+      return { controller, core, flag, base: `http://127.0.0.1:${port}` };
     }
+
+    describe('passing the Producer’s messages on', () => {
+      const send = (base: string, body: unknown) =>
+        fetch(`${base}/api/notify`, {
+          method: 'POST',
+          headers: { ...auth, 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+
+      it('sends a message the Producer posted to every connected follower', async () => {
+        const { controller, base } = sharing();
+        await controller.startup();
+        const a = await listen(base);
+        const b = await listen(base);
+        await a.next();
+        await b.next();
+        expect(
+          (await send(base, { text: 'Wrap up', color: 'amber', durationMs: 3000 })).status,
+        ).toBe(202);
+        for (const s of [a, b]) {
+          const seen = (await eventsWithin(s, 300)).find((e) => e.event === 'notify');
+          expect(seen?.data).toEqual({ text: 'Wrap up', color: 'amber', durationMs: 3000 });
+        }
+      });
+
+      it('still shows it on this NeoPrompter too', async () => {
+        const { controller, core, base } = sharing();
+        await controller.startup();
+        await send(base, { text: 'Wrap up' });
+        expect(core.getState().notifications.map((n) => n.text)).toEqual(['Wrap up']);
+      });
+
+      it('does not pass on a Notification raised inside the app', async () => {
+        const { controller, core, base } = sharing();
+        await controller.startup();
+        const a = await listen(base);
+        await a.next();
+        core.dispatch({ type: 'notify', text: 'New script added: Sunday' });
+        const seen = await eventsWithin(a, 300);
+        expect(seen.some((e) => e.event === 'notify')).toBe(false);
+      });
+
+      it('does not pass on a message that was rejected', async () => {
+        const { controller, base } = sharing();
+        await controller.startup();
+        const a = await listen(base);
+        await a.next();
+        expect((await send(base, { text: '   ' })).status).toBe(400);
+        expect((await eventsWithin(a, 300)).some((e) => e.event === 'notify')).toBe(false);
+      });
+
+      it('sends nothing, and still works, with nobody following', async () => {
+        const { controller, base } = sharing();
+        await controller.startup();
+        expect((await send(base, { text: 'Hi' })).status).toBe(202);
+      });
+    });
 
     it('serves the Script only while sharing is on', async () => {
       const { controller, flag, base } = sharing();

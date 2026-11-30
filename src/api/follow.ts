@@ -1,4 +1,4 @@
-import type { Core, FollowView } from '../core';
+import type { Core, FollowView, NotificationColor } from '../core';
 import { FOLLOW_PROTOCOL, MAX_COMPUTER_NAME } from '../discovery/settings';
 import type { EventStream, Route } from './index';
 
@@ -22,10 +22,22 @@ export interface FollowDeps {
   onFollowersChanged?(names: string[]): void;
 }
 
+/** A Producer's message, as the API accepted it: the text, and the color and display time if given. */
+export interface ForwardedNotification {
+  text: string;
+  color?: NotificationColor;
+  durationMs?: number;
+}
+
 export interface FollowRoutes {
   routes: Route[];
   /** Names of the NeoPrompters following now, in the order they came. */
   followers(): string[];
+  /**
+   * Passes a Producer's message on: every follower gets a `notify` event, and raises a Notification
+   * of its own. Nothing is sent once sharing is off, or to a follower that has gone.
+   */
+  notify(notification: ForwardedNotification): void;
   /** Says goodbye to every follower and ends their streams (the app is closing, or the API moved). */
   closeAll(reason: string): void;
 }
@@ -150,6 +162,10 @@ export function createFollowRoutes(deps: FollowDeps): FollowRoutes {
   return {
     routes: [script, follow],
     followers: () => followers.map((f) => f.name),
+    notify(notification) {
+      if (!deps.isSharing()) return;
+      followers.forEach((f) => f.stream.send('notify', notification));
+    },
     closeAll(reason) {
       [...followers].forEach((f) => f.bye(reason));
     },

@@ -66,6 +66,8 @@ export function createApiController(
       token: settings.token,
       extraRoutes: [...createProducerRoutes(quickMessages), ...(followRoutes?.routes ?? [])],
       version,
+      // What the Producer sends here reaches the Slaves that follow this NeoPrompter as well.
+      onNotify: (notification) => followRoutes?.notify(notification),
     });
     try {
       await server.start();

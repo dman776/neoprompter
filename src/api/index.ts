@@ -1,7 +1,7 @@
 import http from 'node:http';
 import net from 'node:net';
 import { timingSafeEqual } from 'node:crypto';
-import { isNotificationColor, type Core } from '../core';
+import { isNotificationColor, type Core, type NotificationColor } from '../core';
 
 export const DEFAULT_API_PORT = 4780;
 export const MAX_BODY_BYTES = 4096;
@@ -111,6 +111,15 @@ export interface ApiServerOptions {
   extraRoutes?: Route[];
   /** The app version, reported by `GET /api/status`. */
   version?: string;
+  /**
+   * Told of every Notification the API accepted (not of one it rejected), so it can be passed on:
+   * the Producer's messages reach the Slaves that follow this NeoPrompter. Never breaks the reply.
+   */
+  onNotify?: (notification: {
+    text: string;
+    color?: NotificationColor;
+    durationMs?: number;
+  }) => void;
 }
 export interface ApiServer {
   start(): Promise<{ port: number; host: string }>;
@@ -197,12 +206,13 @@ export function createApiServer(options: ApiServerOptions): ApiServer {
         return res.json(400, { error: '"durationMs" must be a positive number of milliseconds' });
       }
       // An unknown color is ignored, so the Notification still shows in the neutral look.
-      core.dispatch({
-        type: 'notify',
-        text,
-        durationMs,
-        ...(isNotificationColor(color) ? { color } : {}),
-      });
+      const known = isNotificationColor(color) ? { color } : {};
+      core.dispatch({ type: 'notify', text, durationMs, ...known });
+      try {
+        options.onNotify?.({ text, ...known, ...(durationMs !== undefined && { durationMs }) });
+      } catch {
+        // Passing it on is a courtesy; the Notification is already shown.
+      }
       res.json(202, { ok: true });
     },
   };

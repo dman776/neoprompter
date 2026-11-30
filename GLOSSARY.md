@@ -49,7 +49,7 @@ The clean, full-screen, text-only window the Talent reads, sent to the prompter 
 _Avoid_: Prompter screen, display, program
 
 **Notification**:
-A short live message for the Operator, usually from the Producer, shown as a banner only in the Operator view and never on the Output. It disappears on its own after a set time. It may carry a Quick message color, which fills the banner.
+A short live message for the Operator, usually from the Producer, shown as a banner only in the Operator view and never on the Output. It disappears on its own after a set time. It may carry a Quick message color, which fills the banner. One the Producer sends to a Master also appears on every Slave following it.
 _Avoid_: Alert, message, cue
 
 **Quick message**:
