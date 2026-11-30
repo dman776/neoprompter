@@ -4,6 +4,7 @@ import { ScriptLock } from './ScriptLock';
 import { SpeedMeter } from './Speed';
 import { StatusPanel } from './StatusPanel';
 import { TextPanel } from './TextPanel';
+import { FollowPanel } from './FollowPanel';
 import { Transport } from './Transport';
 import { useKeyBindings } from './useKeyBindings';
 import { useApiView, useOutputView, type CoreBridge } from './useCoreState';
@@ -68,6 +69,7 @@ export function RunMode({
           </div>
           <StatusPanel state={state} outputView={outputView} apiView={apiView} />
           <TextPanel state={state} dispatch={bridge.dispatch} />
+          <FollowPanel bridge={bridge} />
         </aside>
       )}
     </div>

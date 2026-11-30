@@ -2,6 +2,8 @@
 .run {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 250px;
+  /* One row, as tall as the page: a column taller than that scrolls instead of being clipped. */
+  grid-template-rows: minmax(0, 1fr);
   gap: 14px;
   height: 100%;
   min-height: 0;
@@ -253,6 +255,8 @@
   align-content: start;
   gap: 14px;
   min-height: 0;
+  /* The Masters panel can grow (a token prompt, several Masters): scroll rather than fall off. */
+  overflow-y: auto;
 }
 .status-rows {
   display: grid;
@@ -489,4 +493,65 @@
 .run .run-held[inert] > * {
   opacity: 0.45;
   filter: saturate(0.5);
+}
+
+/* The Masters panel under the Text box: who to follow, at a glance. */
+.run-follow .follow-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+.run-follow .follow-problem {
+  margin: 0;
+  padding: 8px 14px;
+  color: #e0a030;
+  font-size: 12px;
+}
+.run-follow .follow-masters {
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+}
+.run-follow [data-master] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 14px;
+}
+.run-follow [data-master] > span {
+  display: grid;
+  min-width: 0;
+}
+.run-follow [data-master] small,
+.run-follow .follow-ask small {
+  color: var(--text-dim, #8a93a3);
+  font-size: 11px;
+}
+.run-follow .follow-ask {
+  display: grid;
+  gap: 8px;
+  padding: 4px 14px 10px;
+}
+.run-follow .follow-ask label {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+}
+.run-follow .follow-ask input {
+  height: 30px;
+  padding: 0 10px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font: inherit;
+}
+.run-follow .follow-ask > span {
+  display: flex;
+  gap: 8px;
 }

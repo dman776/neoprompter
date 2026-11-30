@@ -155,19 +155,6 @@
   border-radius: var(--radius);
   font: inherit;
 }
-.pf-peer-ask input[type='password'] {
-  width: 220px;
-  height: 32px;
-  padding: 0 10px;
-  background: var(--surface);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  font: inherit;
-}
-.pf-peer-ask input[type='password']:focus-visible {
-  outline: 2px solid var(--accent, #4aa3ff);
-}
 .pf-messages input[type='text'] {
   height: 32px;
   padding: 0 10px;
@@ -415,23 +402,9 @@
 }
 .pf-peers li {
   display: grid;
-  grid-template-columns: 1fr auto auto auto 18px auto;
+  grid-template-columns: 1fr auto auto auto 18px;
   gap: 12px;
   align-items: center;
   padding: 6px 0;
   border-bottom: 1px solid var(--pf-line, rgba(128, 128, 128, 0.25));
-}
-
-/* Asking for a Master's access token, under its row. */
-.pf-peers .pf-peer-ask {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  padding-left: 12px;
-}
-.pf-peer-ask label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
 }

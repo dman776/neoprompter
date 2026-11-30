@@ -69,8 +69,8 @@ To retake them after a change, run `npm run build` then `node scripts/readme-scr
   lists the others (**Peers**) in Preferences, Network. It can be switched off there, and the
   **Computer name** others see can be changed.
 - **Following another NeoPrompter.** A **Master** shares its Script and where it reads, with an
-  access token (off until switched on in the Peers tab). A **Slave** follows it from the Peers
-  list: its Output shows the Master's Script in step with it, in its own Appearance, while the
+  access token (off until switched on in the Peers tab). A **Slave** follows it from the Masters
+  panel in Run mode's right column, under the Text box: its Output shows the Master's Script in step with it, in its own Appearance, while the
   transport, speed and scrolling are the Master's. A pill in the Button bar says whom it follows and
   how it is going, and stops it. It holds when the Master is editing, says when it loses the Master
   and finds it again by itself, and follows again after a restart. Edit mode asks first, because it
