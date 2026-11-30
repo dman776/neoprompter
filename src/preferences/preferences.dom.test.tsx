@@ -68,6 +68,7 @@ async function mount(
     watched?: { path: string; missing?: boolean; lastResult?: string };
     peers?: Partial<PeersView>;
     startFollowing?: PreferencesBridge['startFollowing'];
+    addManualPeer?: PreferencesBridge['addManualPeer'];
   } = {},
 ) {
   let api: ApiView = { ...baseApi, ...options.api };
@@ -91,6 +92,7 @@ async function mount(
   const keys = createInputService(core, { load: () => null, save: () => {} });
   const { bridge, dispatched, follow } = createFakeBridge(core, {
     ...(options.startFollowing && { startFollowing: options.startFollowing }),
+    ...(options.addManualPeer && { addManualPeer: options.addManualPeer }),
     getKeyBindings: async () => keys.getKeyView(),
     onKeyBindings: (l) => keys.subscribeKeys(l),
     addKey: async (action, key) => {
@@ -992,6 +994,40 @@ describe('Network', () => {
       return m;
     }
     const main = () => host.querySelector('main')!.textContent!;
+
+    it('adds a Peer by address, and asks for the token when it needs one', async () => {
+      const asked: Array<{ address: string; port?: number; token?: string }> = [];
+      const addManualPeer: PreferencesBridge['addManualPeer'] = async (request) => {
+        asked.push(request);
+        return request.token
+          ? { ok: true, view: { ...basePeers, peers: [] } }
+          : { ok: false, needsToken: true, message: 'It needs the access token' };
+      };
+      await openNetwork({}, { addManualPeer });
+      await openTab('Peers');
+      const type = async (label: string, value: string) => {
+        const input = host.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
+        await act(async () => {
+          const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+          set.call(input, value);
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+      };
+      const add = () =>
+        act(async () => {
+          Array.from(host.querySelectorAll('button'))
+            .find((b) => b.textContent === 'Add')!
+            .click();
+        });
+      await type('Address of a NeoPrompter', '192.168.0.112:4781');
+      await add();
+      expect(asked).toEqual([{ address: '192.168.0.112', port: 4781 }]);
+      expect(main()).toContain('It needs the access token');
+      await type('Access token of that NeoPrompter', 'secret');
+      await add();
+      expect(asked[1]).toEqual({ address: '192.168.0.112', port: 4781, token: 'secret' });
+      expect(main()).not.toContain('It needs the access token');
+    });
 
     it('names this computer', async () => {
       await openPeers({ peers: [] });

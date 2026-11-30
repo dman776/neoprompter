@@ -35,6 +35,22 @@ export interface DiscoveryTransport {
   close(): Promise<void>;
 }
 
+/** What asking a NeoPrompter at an address (`GET /api/status`) came back with. */
+export type ProbeResult =
+  | { kind: 'ok'; id: string; name: string; version: string; auth: boolean; follow: number | null }
+  | { kind: 'needsToken' }
+  | { kind: 'unreachable' };
+/** Asks the NeoPrompter at an address who it is; injected, so discovery stays headless. */
+export type PeerProbe = (address: string, port: number, token: string) => Promise<ProbeResult>;
+
+/** What adding a Peer by address came to, in words Preferences can show. */
+export type AddManualResult =
+  { ok: true; view: DiscoveryView } | { ok: false; needsToken?: boolean; message: string };
+
+/** What Preferences gets back from adding a Peer by address: the new Peers view, or why not. */
+export type AddManualPeerResult =
+  { ok: true; view: PeersView } | { ok: false; needsToken?: boolean; message: string };
+
 /** A Peer as Preferences shows it. */
 export interface PeerView {
   id: string;
@@ -48,6 +64,8 @@ export interface PeerView {
   followable: boolean;
   /** In plain words, for the Peers list. */
   followNote: string;
+  /** Added by address, not found on the network; the Operator can remove it. */
+  manual?: boolean;
 }
 
 /** What Preferences shows in Network > Peers: discovery, plus who follows this NeoPrompter. */
@@ -80,9 +98,11 @@ export * from './settings';
 import {
   createMemoryDiscoverySettingsStore,
   FOLLOW_PROTOCOL,
+  MAX_MANUAL_PEERS,
   normalizeDiscoverySettings,
   type DiscoveryChange,
   type DiscoverySettingsStore,
+  type ManualPeer,
 } from './settings';
 
 /** Plain words for what the network said went wrong. Unknown reasons are passed on as given. */
@@ -137,6 +157,12 @@ export function createDiscovery(deps: {
   /** How often `tick()` is called; a Peer is dropped after `missedRounds` of these in silence. */
   requeryMs?: number;
   missedRounds?: number;
+  /** Asks a NeoPrompter at an address who it is. Without it, Peers cannot be added by address. */
+  probe?: PeerProbe;
+  /** A token saved for the Peer with this id (what following uses), or ''. */
+  tokenFor?: (id: string) => string;
+  /** Keeps the token the Operator typed when adding a Peer, so following does not ask again. */
+  rememberToken?: (id: string, token: string) => void;
 }) {
   const requeryMs = deps.requeryMs ?? DEFAULT_REQUERY_MS;
   const missedRounds = deps.missedRounds ?? DEFAULT_MISSED_ROUNDS;
@@ -186,6 +212,82 @@ export function createDiscovery(deps: {
       if (browsing) error = describeNetworkError(reason);
     },
   };
+
+  /** What each manual Peer last said, by address and port; empty until it first answers. */
+  const manualSeen = new Map<string, Omit<Extract<ProbeResult, { kind: 'ok' }>, 'kind'>>();
+  /** Whether the last ask got an answer: `token` means it answered but wanted a token we lack. */
+  const manualState = new Map<string, 'up' | 'down' | 'token'>();
+  const keyOf = (m: { address: string; port: number }) => `${m.address}|${m.port}`;
+
+  const manualViews = (): PeerView[] =>
+    settings.manual.flatMap((m): PeerView[] => {
+      const key = keyOf(m);
+      const seen = manualSeen.get(key);
+      const state = manualState.get(key);
+      if (seen && peers.has(seen.id)) return []; // heard on the network too: that one is shown
+      const base = { address: m.address, port: m.port, manual: true };
+      if (!seen) {
+        const note =
+          state === 'token'
+            ? 'Needs the access token'
+            : state === 'down'
+              ? 'Not answering'
+              : 'Checking...';
+        return [
+          {
+            ...base,
+            id: m.id ?? `manual:${key}`,
+            name: m.address,
+            version: '',
+            auth: state === 'token',
+            followable: false,
+            followNote: note,
+          },
+        ];
+      }
+      const follow =
+        state === 'down'
+          ? { followable: false, followNote: 'Not answering' }
+          : followState(seen.follow);
+      return [
+        {
+          ...base,
+          id: seen.id,
+          name: seen.name,
+          version: seen.version,
+          auth: seen.auth,
+          ...follow,
+        },
+      ];
+    });
+
+  async function probeManual(m: ManualPeer): Promise<void> {
+    if (!deps.probe) return;
+    const key = keyOf(m);
+    const token = (m.id && deps.tokenFor?.(m.id)) || '';
+    let result: ProbeResult;
+    try {
+      result = await deps.probe(m.address, m.port, token);
+    } catch {
+      result = { kind: 'unreachable' };
+    }
+    if (!settings.manual.some((x) => keyOf(x) === key)) return; // removed while asking
+    if (result.kind === 'ok') {
+      const { kind: _kind, ...seen } = result;
+      manualSeen.set(key, seen);
+      manualState.set(key, 'up');
+      if (m.id !== result.id) {
+        settings = {
+          ...settings,
+          manual: settings.manual.map((x) => (keyOf(x) === key ? { ...x, id: result.id } : x)),
+        };
+        store.save(settings);
+      }
+    } else {
+      manualState.set(key, result.kind === 'needsToken' ? 'token' : 'down');
+    }
+  }
+  const refreshManual = () => Promise.all(settings.manual.map(probeManual)).then(() => undefined);
 
   async function sayGoodbye(): Promise<void> {
     if (!announced) return;
@@ -260,13 +362,14 @@ export function createDiscovery(deps: {
     sharing: settings.sharing && !followingAnother,
     followingAnother,
     canShare: tokenSet && !followingAnother,
-    peers: [...peers.values()].sort((a, b) => a.name.localeCompare(b.name)),
+    peers: [...peers.values(), ...manualViews()].sort((a, b) => a.name.localeCompare(b.name)),
   });
 
   return {
     async start() {
       started = true;
       await reconcile();
+      await refreshManual();
     },
     /** Saves a change from Preferences and puts it on the network at once. */
     async apply(change: DiscoveryChange): Promise<DiscoveryView> {
@@ -305,19 +408,94 @@ export function createDiscovery(deps: {
     },
     /** Asks the network who is there and forgets Peers that have gone quiet. Called on an interval. */
     async tick(): Promise<void> {
-      if (!browsing) return;
-      if (error) return restart(); // try again; a fixed firewall needs no network event
-      deps.transport.requery();
-      const cutoff = deps.clock.now() - requeryMs * missedRounds;
-      for (const [id, heard] of lastHeard) {
-        if (heard <= cutoff) {
-          peers.delete(id);
-          lastHeard.delete(id);
+      const manual = refreshManual(); // started first, so the rest runs without waiting for it
+      if (browsing) {
+        if (error)
+          await restart(); // try again; a fixed firewall needs no network event
+        else {
+          deps.transport.requery();
+          const cutoff = deps.clock.now() - requeryMs * missedRounds;
+          for (const [id, heard] of lastHeard) {
+            if (heard <= cutoff) {
+              peers.delete(id);
+              lastHeard.delete(id);
+            }
+          }
         }
       }
+      await manual;
     },
     /** The computer joined or left a network: the library does not notice, so start again. */
-    networkChanged: restart,
+    async networkChanged(): Promise<void> {
+      await restart();
+      await refreshManual();
+    },
+    /**
+     * Adds a NeoPrompter by address, for a network that blocks multicast. It only ever connects to
+     * what the Operator typed, and only to a private address (the same rule as the API).
+     */
+    async addManual(input: {
+      address: string;
+      port?: number;
+      token?: string;
+    }): Promise<AddManualResult> {
+      if (!deps.probe) return { ok: false, message: 'Adding by address is not available' };
+      const address = input.address.trim().replace(/^\[(.*)\]$/, '$1');
+      if (!isPrivateAddress(address) || address.includes('%')) {
+        return {
+          ok: false,
+          message: 'Type an IP address on your local network, such as 192.168.1.20',
+        };
+      }
+      const port = input.port ?? 4780;
+      if (!Number.isInteger(port) || port < 1024 || port > 65535) {
+        return { ok: false, message: 'The port is a number from 1024 to 65535' };
+      }
+      if (settings.manual.some((m) => m.address === address && m.port === port)) {
+        return { ok: false, message: 'That address is already in the list' };
+      }
+      if (settings.manual.length >= MAX_MANUAL_PEERS) {
+        return { ok: false, message: `The list holds ${MAX_MANUAL_PEERS}: remove one first` };
+      }
+      const token = (input.token ?? '').trim();
+      let result: ProbeResult;
+      try {
+        result = await deps.probe(address, port, token);
+      } catch {
+        result = { kind: 'unreachable' };
+      }
+      if (result.kind === 'unreachable') {
+        return {
+          ok: false,
+          message: `Nothing answered at ${address}:${port}. Check the address, and that NeoPrompter is running there.`,
+        };
+      }
+      if (result.kind === 'needsToken') {
+        return {
+          ok: false,
+          needsToken: true,
+          message: token ? 'It did not accept that access token' : 'It needs the access token',
+        };
+      }
+      if (result.id === settings.id) return { ok: false, message: 'That is this computer' };
+      const { kind: _kind, ...seen } = result;
+      const key = keyOf({ address, port });
+      manualSeen.set(key, seen);
+      manualState.set(key, 'up');
+      settings = { ...settings, manual: [...settings.manual, { address, port, id: result.id }] };
+      store.save(settings);
+      if (token) deps.rememberToken?.(result.id, token);
+      return { ok: true, view: view() };
+    },
+    /** Takes a manual Peer out of the list. */
+    removeManual(address: string, port: number): DiscoveryView {
+      const key = keyOf({ address, port });
+      settings = { ...settings, manual: settings.manual.filter((m) => keyOf(m) !== key) };
+      store.save(settings);
+      manualSeen.delete(key);
+      manualState.delete(key);
+      return view();
+    },
     /** Says goodbye, then closes the transport. */
     async stop() {
       started = false;

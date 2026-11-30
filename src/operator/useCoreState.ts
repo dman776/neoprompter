@@ -14,7 +14,7 @@ import type {
 import type { UiAction } from '../window-host';
 import type { WatchedFolderView } from '../watched-folder';
 import type { UpdateView } from '../updates';
-import type { DiscoveryChange, PeersView } from '../discovery';
+import type { AddManualPeerResult, DiscoveryChange, PeersView } from '../discovery';
 import type { FollowClientView, FollowStartResult } from '../follow';
 
 /** What an Import tells the Operator; `ok: false` says plainly why the file could not be imported. */
@@ -78,6 +78,12 @@ export interface PreferencesBridge extends CoreBridge {
   onFollowView(listener: (view: FollowClientView) => void): void;
   stopFollowing(): Promise<FollowClientView>;
   setDiscoverySettings(change: DiscoveryChange): Promise<PeersView>;
+  addManualPeer(request: {
+    address: string;
+    port?: number;
+    token?: string;
+  }): Promise<AddManualPeerResult>;
+  removeManualPeer(request: { address: string; port: number }): Promise<PeersView>;
   getQuickMessages(): Promise<QuickMessage[]>;
   setQuickMessages(messages: QuickMessage[]): Promise<QuickMessage[]>;
   getVersion(): Promise<string>;

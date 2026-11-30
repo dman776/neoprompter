@@ -24,6 +24,10 @@ export const IPC = {
   peersGet: 'discovery:peers',
   /** renderer -> main (invoke): switch Peer discovery on or off, or change the Computer name; returns the new view */
   peersSet: 'discovery:set',
+  /** renderer -> main (invoke): add a Peer by address, `{ address, port?, token? }`; returns `{ ok, view? , needsToken?, message? }` */
+  peersAddManual: 'discovery:add-manual',
+  /** renderer -> main (invoke): remove a Peer added by address, `{ address, port }`; returns the new view */
+  peersRemoveManual: 'discovery:remove-manual',
   /** renderer -> main (invoke): follow a Peer, `{ id, token? }`; returns `{ ok, view?, needsToken?, message? }` */
   followStart: 'follow:start',
   /** renderer -> main (invoke): stop following, returns the new view */

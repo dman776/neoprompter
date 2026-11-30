@@ -20,6 +20,7 @@ async function setup(
     maxBodyBytes?: number;
     allow?: () => boolean;
     onNotify?: ApiServerOptions['onNotify'];
+    peerInfo?: ApiServerOptions['peerInfo'];
   } = {},
 ) {
   const clock = createFakeClock();
@@ -31,6 +32,7 @@ async function setup(
     maxBodyBytes: opts.maxBodyBytes,
     isAllowedRemote: opts.allow,
     onNotify: opts.onNotify,
+    peerInfo: opts.peerInfo,
     version: '9.8.7',
   });
   servers.push(server);
@@ -175,6 +177,14 @@ describe('GET /api/status', () => {
   it('reports the app version', async () => {
     const { call } = await setup();
     expect(await (await call('/api/status')).json()).toMatchObject({ version: '9.8.7' });
+  });
+
+  it('reports who it is as a Peer, for a Peer added by address', async () => {
+    const info = { id: 'abc', name: 'Booth', auth: true, follow: 1 };
+    const { call } = await setup({ token: 't', peerInfo: () => info });
+    const res = await call('/api/status', { headers: { Authorization: 'Bearer t' } });
+    expect(await res.json()).toMatchObject(info);
+    expect((await call('/api/status')).status).toBe(401);
   });
 
   it('reports the mode and whether the Output is on', async () => {

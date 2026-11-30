@@ -299,24 +299,115 @@ function Peers({
           Couldn't search the network: {view.error}
         </p>
       )}
-      {!view.enabled ? (
+      {!view.enabled && (
         <p className="pf-notice">
-          Off. This computer is not announced, and other NeoPrompters are not listed.
+          Off. This computer is not announced, and other NeoPrompters are not searched for.
         </p>
-      ) : view.peers.length === 0 ? (
+      )}
+      {view.enabled && view.peers.length === 0 && (
         <p className="pf-notice">No other NeoPrompters found on this network.</p>
-      ) : (
+      )}
+      {view.peers.length > 0 && (
         <ul className="pf-peers">
           {view.peers.map((peer) => (
-            <li key={peer.id} data-peer>
+            <li key={`${peer.id}|${peer.address}|${peer.port}`} data-peer>
               <b>{peer.name}</b>
               <small>{peer.followNote}</small>
               <code>{peer.address}</code>
               <span>{peer.version}</span>
               {peer.auth ? <Padlock /> : <span />}
+              {peer.manual ? (
+                <button
+                  type="button"
+                  aria-label={`Remove ${peer.name}`}
+                  onClick={() =>
+                    void bridge
+                      .removeManualPeer({ address: peer.address, port: peer.port })
+                      .then(onSaved)
+                  }
+                >
+                  Remove
+                </button>
+              ) : (
+                <span />
+              )}
             </li>
           ))}
         </ul>
+      )}
+      <AddByAddress bridge={bridge} onSaved={onSaved} />
+    </>
+  );
+}
+
+/** Adds a NeoPrompter by IP address, for a network or computer where discovery cannot hear it. */
+function AddByAddress({
+  bridge,
+  onSaved,
+}: {
+  bridge: PageProps['bridge'];
+  onSaved: (view: PeersView) => void;
+}) {
+  const [text, setText] = useState('');
+  const [token, setToken] = useState('');
+  const [needsToken, setNeedsToken] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const add = async () => {
+    // "192.168.1.20" or "192.168.1.20:4780"; an IPv6 address is taken as typed.
+    const withPort = /^(\d+\.\d+\.\d+\.\d+):(\d+)$/.exec(text.trim());
+    setBusy(true);
+    const result = await bridge.addManualPeer({
+      address: withPort ? withPort[1] : text,
+      ...(withPort && { port: Number(withPort[2]) }),
+      ...(token.trim() && { token: token.trim() }),
+    });
+    setBusy(false);
+    if (result.ok) {
+      setText('');
+      setToken('');
+      setNeedsToken(false);
+      setMessage(null);
+      onSaved(result.view);
+    } else {
+      setNeedsToken(result.needsToken === true);
+      setMessage(result.message);
+    }
+  };
+
+  return (
+    <>
+      <Row
+        title="Add a NeoPrompter by address"
+        help="For a network that blocks discovery. Type its IP address, with :port if it is not 4780."
+      >
+        <input
+          type="text"
+          aria-label="Address of a NeoPrompter"
+          placeholder="192.168.1.20"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && text.trim() && !busy && void add()}
+        />
+        {needsToken && (
+          <input
+            type="password"
+            aria-label="Access token of that NeoPrompter"
+            placeholder="Access token"
+            value={token}
+            onChange={(e) => setToken(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && !busy && void add()}
+          />
+        )}
+        <button type="button" disabled={busy || !text.trim()} onClick={() => void add()}>
+          Add
+        </button>
+      </Row>
+      {message && (
+        <p className="pf-notice" role="status">
+          {message}
+        </p>
       )}
     </>
   );

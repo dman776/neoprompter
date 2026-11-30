@@ -112,6 +112,11 @@ export interface ApiServerOptions {
   /** The app version, reported by `GET /api/status`. */
   version?: string;
   /**
+   * Who this NeoPrompter is as a Peer (id, Computer name, whether a token is set, the version of
+   * following it offers), added to `GET /api/status` so a Peer added by address can be told apart.
+   */
+  peerInfo?: () => { id: string; name: string; auth: boolean; follow: number | null };
+  /**
    * Told of every Notification the API accepted (not of one it rejected), so it can be passed on:
    * the Producer's messages reach the Slaves that follow this NeoPrompter. Never breaks the reply.
    */
@@ -230,6 +235,7 @@ export function createApiServer(options: ApiServerOptions): ApiServer {
         mode: s.mode,
         outputOn: s.outputOn,
         version: options.version ?? null,
+        ...options.peerInfo?.(),
       });
     },
   };
