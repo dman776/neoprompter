@@ -6,7 +6,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createCore, createFakeClock, createMemoryPresetStore } from '../core';
 import { createFakeBridge } from '../operator/fakeBridge';
-import type { DiscoverySettings, DiscoveryView } from '../discovery';
+import type { DiscoveryChange, PeersView } from '../discovery';
 import type { ApiView } from '../api';
 import type { QuickMessage } from '../api/producer';
 import { createInputService, defaultButtonMapping, type ButtonMappingView } from '../input';
@@ -45,7 +45,7 @@ const baseApi: ApiView = {
   error: null,
   producerUrls: ['http://192.168.1.20:4780/'],
 };
-const basePeers: DiscoveryView = {
+const basePeers: PeersView = {
   enabled: true,
   name: '',
   self: 'Booth-Mac',
@@ -53,6 +53,7 @@ const basePeers: DiscoveryView = {
   error: null,
   sharing: false,
   canShare: false,
+  followers: [],
   peers: [],
 };
 const ACTIONS = ['none', 'playPause', 'jumpBack', 'jumpForward', 'returnToPlayStart'];
@@ -63,7 +64,7 @@ async function mount(
     api?: Partial<ApiView>;
     applyError?: string;
     watched?: { path: string; missing?: boolean; lastResult?: string };
-    peers?: Partial<DiscoveryView>;
+    peers?: Partial<PeersView>;
   } = {},
 ) {
   let api: ApiView = { ...baseApi, ...options.api };
@@ -72,8 +73,8 @@ async function mount(
   const apiSaved: Array<{ port: number; token: string }> = [];
   let quick: QuickMessage[] = [{ text: 'Slow down', color: 'amber' }, { text: 'Wrap up' }];
   const quickSaved: QuickMessage[][] = [];
-  const discoverySaved: Array<Partial<DiscoverySettings>> = [];
-  let peersView: DiscoveryView = { ...basePeers, ...options.peers };
+  const discoverySaved: DiscoveryChange[] = [];
+  let peersView: PeersView = { ...basePeers, ...options.peers };
   let view: OutputWindowView = { ...baseView, ...initialView };
   let watched: string | null = options.watched?.path ?? null;
   let watchedExtra = {
@@ -975,7 +976,7 @@ describe('Network', () => {
       followable: false,
       followNote: 'Cannot be followed: sharing is off, or it is an older version',
     };
-    async function openPeers(peers: Partial<DiscoveryView>) {
+    async function openPeers(peers: Partial<PeersView>) {
       const m = await openNetwork({}, { peers });
       await openTab('Peers');
       return m;
@@ -1024,6 +1025,24 @@ describe('Network', () => {
         await act(async () => share().click());
         expect(discoverySaved).toEqual([{ sharing: false }]);
         expect(share().checked).toBe(false);
+      });
+    });
+
+    describe('followers', () => {
+      it('names the NeoPrompters following this one while sharing is on', async () => {
+        await openPeers({ canShare: true, sharing: true, followers: ['Stage-PC', 'Lobby'] });
+        expect(main()).toContain('Followed by: Stage-PC, Lobby');
+      });
+
+      it('says so plainly when nobody is following yet', async () => {
+        await openPeers({ canShare: true, sharing: true, followers: [] });
+        expect(main()).toContain('Nobody is following yet.');
+      });
+
+      it('says nothing about followers while sharing is off', async () => {
+        await openPeers({ canShare: true, sharing: false, followers: [] });
+        expect(main()).not.toContain('Followed by');
+        expect(main()).not.toContain('Nobody is following');
       });
     });
 

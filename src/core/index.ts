@@ -6,6 +6,8 @@ export type {
   Appearance,
   Command,
   CoreState,
+  Direction,
+  FollowView,
   LibraryEntry,
   Mode,
   OpenInMode,

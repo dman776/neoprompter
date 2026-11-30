@@ -3,9 +3,13 @@ import { createCore, createFakeClock } from '../core';
 import { createMemoryApiSettingsStore } from '../api';
 import { createMemoryQuickMessageStore } from '../api/producer';
 import { createApiController } from './apiController';
+import { createDiscovery, createMemoryDiscoverySettingsStore } from '../discovery';
+import { createFakeTransport } from '../discovery/fakeTransport';
+import { closeStreams, eventsWithin, listen } from '../api/sseTestClient';
 
 const controllers: Array<ReturnType<typeof createApiController>> = [];
 afterEach(async () => {
+  closeStreams();
   await Promise.all(controllers.splice(0).map((c) => c.stop()));
 });
 
@@ -112,6 +116,109 @@ describe('API controller', () => {
       await controller.startup();
       await controller.stop();
       expect(calls.at(-1)).toBe('withdraw');
+    });
+  });
+
+  describe('sharing with Slaves', () => {
+    const auth = { authorization: 'Bearer abc' };
+    function sharing(flag = { on: true }, port = (PORT += 3), token = 'abc') {
+      const controller = createApiController(
+        createCore({ clock: createFakeClock() }),
+        createMemoryApiSettingsStore({ port, token }),
+        createMemoryQuickMessageStore(),
+        () => ({}),
+        undefined,
+        undefined,
+        {
+          isSharing: () => flag.on,
+          identity: () => ({ id: 'master-1', name: 'FOH Mac' }),
+          heartbeatMs: 20,
+        },
+      );
+      controllers.push(controller);
+      return { controller, flag, base: `http://127.0.0.1:${port}` };
+    }
+
+    it('serves the Script only while sharing is on', async () => {
+      const { controller, flag, base } = sharing();
+      await controller.startup();
+      expect((await fetch(`${base}/api/script`, { headers: auth })).status).toBe(200);
+      flag.on = false;
+      expect((await fetch(`${base}/api/script`, { headers: auth })).status).toBe(403);
+    });
+
+    it('serves no Script at all when it is not given a way to share', async () => {
+      const c = await setup();
+      expect((await fetch(`http://127.0.0.1:${PORT}/api/script`, { headers: auth })).status).toBe(
+        404,
+      );
+      expect(c.getFollowers()).toEqual([]);
+    });
+
+    it('lists the followers by name', async () => {
+      const { controller, base } = sharing();
+      await controller.startup();
+      const stream = await listen(base, { 'x-neoprompter-name': 'Stage-PC' });
+      await stream.next();
+      expect(controller.getFollowers()).toEqual(['Stage-PC']);
+    });
+
+    it('says goodbye to followers when the app stops', async () => {
+      const { controller, base } = sharing();
+      await controller.startup();
+      const stream = await listen(base);
+      await stream.next();
+      await controller.stop();
+      const seen = await eventsWithin(stream, 300);
+      expect(seen.find((e) => e.event === 'bye')?.data.reason).toContain('closing');
+      expect(seen.at(-1)?.event).toBe('__end');
+    });
+
+    it('says goodbye to followers when the port changes, and keeps serving on the new one', async () => {
+      const { controller, base } = sharing();
+      await controller.startup();
+      const stream = await listen(base);
+      await stream.next();
+      await controller.apply({ port: PORT + 1, token: 'abc' });
+      const seen = await eventsWithin(stream, 300);
+      expect(seen.find((e) => e.event === 'bye')?.data.reason).toContain('port');
+      const next = await fetch(`http://127.0.0.1:${PORT + 1}/api/script`, { headers: auth });
+      expect(next.status).toBe(200);
+    });
+
+    it('lets followers go when the token is cleared, because that ends sharing', async () => {
+      const transport = createFakeTransport();
+      const discovery = createDiscovery({
+        transport,
+        clock: createFakeClock(),
+        newId: () => 'me',
+        defaultName: 'FOH Mac',
+        version: '1',
+        store: createMemoryDiscoverySettingsStore(),
+      });
+      await discovery.start();
+      const port = (PORT += 3);
+      const controller = createApiController(
+        createCore({ clock: createFakeClock() }),
+        createMemoryApiSettingsStore({ port, token: 'abc' }),
+        createMemoryQuickMessageStore(),
+        () => ({}),
+        undefined,
+        discovery,
+        {
+          isSharing: () => discovery.getView().sharing,
+          identity: () => ({ id: 'me', name: 'FOH Mac' }),
+          heartbeatMs: 20,
+        },
+      );
+      controllers.push(controller);
+      await controller.startup();
+      await discovery.apply({ sharing: true });
+      const stream = await listen(`http://127.0.0.1:${port}`);
+      expect((await stream.next())?.event).toBe('hello');
+      await controller.apply({ port, token: '' });
+      const seen = await eventsWithin(stream, 400);
+      expect(seen.find((e) => e.event === 'bye')?.data.reason).toContain('Sharing');
     });
   });
 });
