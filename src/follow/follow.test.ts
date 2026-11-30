@@ -637,3 +637,99 @@ describe('the follow client: resuming after a restart', () => {
     expect(scheduler.pending()).toBe(0);
   });
 });
+
+describe('the follow client: a Producer message from the Master', () => {
+  const notices = (dispatched: Command[]) => dispatched.filter((c) => c.type === 'notify');
+
+  it('raises a Notification of its own, with the color and display time the Master sent', async () => {
+    const { connected, dispatched } = setup();
+    const stream = await connected();
+    stream.emit('notify', { text: 'Wrap up', color: 'red', durationMs: 4000 });
+    await settle();
+    expect(notices(dispatched)).toEqual([
+      { type: 'notify', text: 'Wrap up', color: 'red', durationMs: 4000 },
+    ]);
+  });
+
+  it('raises it with just the text when that is all there was', async () => {
+    const { connected, dispatched } = setup();
+    const stream = await connected();
+    stream.emit('notify', { text: 'Hi' });
+    await settle();
+    expect(notices(dispatched)).toEqual([{ type: 'notify', text: 'Hi' }]);
+  });
+
+  it('keeps the Master alive and does not disturb following', async () => {
+    const { connected, scheduler, client } = setup();
+    const stream = await connected();
+    scheduler.advance(3000);
+    stream.emit('notify', { text: 'Hi' });
+    scheduler.advance(3000);
+    await settle();
+    expect(client.getView().status).toBe('following');
+  });
+
+  it('ignores one that comes before hello', async () => {
+    const { client, transport, dispatched } = setup();
+    void client.follow(FOH);
+    await settle();
+    transport.streams[0].emit('notify', { text: 'Early' });
+    await settle();
+    expect(notices(dispatched)).toEqual([]);
+  });
+
+  it.each([
+    ['no text', {}],
+    ['text that is not text', { text: 42 }],
+    ['empty text', { text: '   ' }],
+    ['not an object', 'Hi'],
+    ['nothing', null],
+  ])('ignores one with %s', async (_name, data) => {
+    const { connected, dispatched } = setup();
+    const stream = await connected();
+    stream.emit('notify', data);
+    await settle();
+    expect(notices(dispatched)).toEqual([]);
+  });
+
+  it('drops a color or display time that is not what it should be, and keeps the text', async () => {
+    const { connected, dispatched } = setup();
+    const stream = await connected();
+    stream.emit('notify', { text: 'Hi', color: 7, durationMs: 'soon' });
+    stream.emit('notify', { text: 'Again', durationMs: -5 });
+    stream.emit('notify', { text: 'Once more', durationMs: Number.POSITIVE_INFINITY });
+    await settle();
+    expect(notices(dispatched)).toEqual([
+      { type: 'notify', text: 'Hi' },
+      { type: 'notify', text: 'Again' },
+      { type: 'notify', text: 'Once more' },
+    ]);
+  });
+
+  it('cuts a text that is longer than a Notification may be', async () => {
+    const { connected, dispatched } = setup();
+    const stream = await connected();
+    stream.emit('notify', { text: 'x'.repeat(900) });
+    await settle();
+    expect((notices(dispatched)[0] as { text: string }).text).toHaveLength(500);
+  });
+
+  it('pays no attention to a stream it has given up on', async () => {
+    const { connected, dispatched } = setup();
+    const old = await connected();
+    old.end();
+    await settle();
+    old.emit('notify', { text: 'Late' });
+    await settle();
+    expect(notices(dispatched)).toEqual([]);
+  });
+
+  it('shows nothing once it has stopped following', async () => {
+    const { connected, client, dispatched } = setup();
+    const stream = await connected();
+    await client.stop();
+    stream.emit('notify', { text: 'After' });
+    await settle();
+    expect(notices(dispatched)).toEqual([]);
+  });
+});

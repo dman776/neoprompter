@@ -1,4 +1,4 @@
-import type { Command, FollowState, Script } from '../core';
+import type { Command, FollowState, NotificationColor, Script } from '../core';
 import { FOLLOW_PROTOCOL } from '../discovery/settings';
 import type { FollowSettingsStore } from './settings';
 
@@ -57,6 +57,9 @@ export interface FollowStartResult {
   message?: string | null;
   view?: FollowClientView;
 }
+
+/** The most a Notification's text may be, as the Master's API allows it. */
+const MAX_NOTIFICATION_TEXT = 500;
 
 /** Without a word from the Master for this long (three heartbeats), it counts as lost. */
 export const WATCHDOG_MS = 3500;
@@ -306,6 +309,22 @@ export function createFollowClient(deps: FollowDeps): FollowClient {
         if (!next) return;
         latest = next;
         if (helloSeen) void process();
+        return;
+      }
+      case 'notify': {
+        // A Producer's message sent to the Master: show it here too, as a Notification of its own.
+        const text =
+          typeof data?.text === 'string' ? data.text.trim().slice(0, MAX_NOTIFICATION_TEXT) : '';
+        if (!helloSeen || !text) return;
+        const { color, durationMs } = data as { color?: unknown; durationMs?: unknown };
+        deps.dispatch({
+          type: 'notify',
+          text,
+          ...(typeof color === 'string' && { color: color as NotificationColor }),
+          ...(typeof durationMs === 'number' &&
+            Number.isFinite(durationMs) &&
+            durationMs > 0 && { durationMs }),
+        });
         return;
       }
       case 'bye':

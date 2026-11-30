@@ -1,14 +1,27 @@
 import net from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createCore, createFakeClock, DEFAULT_NOTIFICATION_MS } from '../core';
-import { createApiServer, isPrivateAddress, ROUTES, type ApiServer } from './index';
+import {
+  createApiServer,
+  isPrivateAddress,
+  ROUTES,
+  type ApiServer,
+  type ApiServerOptions,
+} from './index';
 
 const servers: ApiServer[] = [];
 afterEach(async () => {
   await Promise.all(servers.splice(0).map((s) => s.stop()));
 });
 
-async function setup(opts: { token?: string; maxBodyBytes?: number; allow?: () => boolean } = {}) {
+async function setup(
+  opts: {
+    token?: string;
+    maxBodyBytes?: number;
+    allow?: () => boolean;
+    onNotify?: ApiServerOptions['onNotify'];
+  } = {},
+) {
   const clock = createFakeClock();
   const core = createCore({ clock });
   const server = createApiServer({
@@ -17,6 +30,7 @@ async function setup(opts: { token?: string; maxBodyBytes?: number; allow?: () =
     token: opts.token,
     maxBodyBytes: opts.maxBodyBytes,
     isAllowedRemote: opts.allow,
+    onNotify: opts.onNotify,
     version: '9.8.7',
   });
   servers.push(server);
@@ -78,6 +92,56 @@ describe('POST /api/notify', () => {
     const res = await call('/api/notify');
     expect(res.status).toBe(405);
     expect(res.headers.get('allow')).toBe('POST');
+  });
+});
+
+describe('POST /api/notify: telling whoever wants to pass it on', () => {
+  async function withHook() {
+    const heard: unknown[] = [];
+    const env = await setup({ onNotify: (n) => heard.push(n), token: 'abc' });
+    const auth = { authorization: 'Bearer abc' };
+    return { ...env, heard, send: (body: unknown) => env.post(body, auth) };
+  }
+
+  it('says what was accepted: the text, the color and the display time', async () => {
+    const { heard, send } = await withHook();
+    expect((await send({ text: 'Wrap up', color: 'red', durationMs: 1500 })).status).toBe(202);
+    expect(heard).toEqual([{ text: 'Wrap up', color: 'red', durationMs: 1500 }]);
+  });
+
+  it('says only the text when that is all it was given', async () => {
+    const { heard, send } = await withHook();
+    await send({ text: 'Hi' });
+    expect(heard).toEqual([{ text: 'Hi' }]);
+    expect(Object.keys(heard[0] as object)).toEqual(['text']);
+  });
+
+  it('leaves out a color that is not in the palette, as the Notification itself does', async () => {
+    const { heard, send } = await withHook();
+    await send({ text: 'Hi', color: 'chartreuse' });
+    expect(heard).toEqual([{ text: 'Hi' }]);
+  });
+
+  it('says nothing for anything it rejected', async () => {
+    const { heard, send, post } = await withHook();
+    await send('{nope');
+    await send({});
+    await send({ text: '   ' });
+    await send({ text: 'x'.repeat(501) });
+    await send({ text: 'ok', durationMs: -5 });
+    await post({ text: 'no token' });
+    await post({ text: 'wrong token' }, { authorization: 'Bearer nope' });
+    expect(heard).toEqual([]);
+  });
+
+  it('still shows the Notification and answers 202 when the one listening fails', async () => {
+    const { core, post } = await setup({
+      onNotify: () => {
+        throw new Error('boom');
+      },
+    });
+    expect((await post({ text: 'Still here' })).status).toBe(202);
+    expect(texts(core)).toEqual(['Still here']);
   });
 });
 

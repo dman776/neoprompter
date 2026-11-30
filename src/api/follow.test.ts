@@ -282,3 +282,66 @@ describe('the followers', () => {
     expect((await again.next())?.event).toBe('hello');
   });
 });
+
+describe('passing a Producer message on to the followers', () => {
+  it('sends every follower a notify event with the text, the color and the display time', async () => {
+    const { base, follow } = await setup();
+    const a = await listen(base);
+    const b = await listen(base);
+    await a.next();
+    await a.next();
+    await b.next();
+    await b.next();
+    follow.notify({ text: 'Wrap up', color: 'red', durationMs: 2000 });
+    for (const s of [a, b]) {
+      expect(await s.next()).toEqual({
+        event: 'notify',
+        data: { text: 'Wrap up', color: 'red', durationMs: 2000 },
+      });
+    }
+  });
+
+  it('sends only what the message had', async () => {
+    const { base, follow } = await setup();
+    const a = await listen(base);
+    await a.next();
+    await a.next();
+    follow.notify({ text: 'Hi' });
+    expect((await a.next())?.data).toEqual({ text: 'Hi' });
+  });
+
+  it('does nothing, and does not fail, when nobody follows', async () => {
+    const { follow } = await setup();
+    expect(() => follow.notify({ text: 'Hi' })).not.toThrow();
+  });
+
+  it('does not disturb the states that follow it', async () => {
+    const { base, follow, core } = await setup();
+    const a = await listen(base);
+    await a.next();
+    await a.next();
+    follow.notify({ text: 'Hi' });
+    await a.next();
+    core.dispatch({ type: 'play' });
+    expect((await a.next())?.event).toBe('state');
+  });
+
+  it('sends nothing once sharing is off', async () => {
+    const { base, follow, sharing } = await setup();
+    const a = await listen(base);
+    await a.next();
+    await a.next();
+    sharing.on = false;
+    follow.notify({ text: 'Hi' });
+    expect(await eventsWithin(a, 150)).toEqual([]);
+  });
+
+  it('does not send a follower that has gone', async () => {
+    const { base, follow } = await setup();
+    const a = await listen(base);
+    await a.next();
+    a.close();
+    await until(() => follow.followers().length === 0);
+    expect(() => follow.notify({ text: 'Hi' })).not.toThrow();
+  });
+});
