@@ -166,6 +166,59 @@ export function createCore(options: CoreOptions = {}): Core {
   let lastSave = clock.now();
   const SAVE_INTERVAL_MS = 1000;
 
+  /**
+   * Following a Master (ADR 0007). The Followed Script is never saved or put in the library, so
+   * what the Slave had is kept in `prior`, which is also what `autosave` writes while following.
+   */
+  let following: { name: string; masterEditing: boolean } | null = null;
+  let prior: {
+    script: Script;
+    loadedScriptId: string | null;
+    extents: number[];
+    position: number;
+    playStart: number;
+    speedLevel: number;
+    mode: Mode;
+  } | null = null;
+  /** The Master's speed in Script lines per second (negative in reverse); 0 when it is not moving. */
+  let followRate = 0;
+  /**
+   * While following, only how it looks, what the Output shows, Notifications and the follow
+   * commands are accepted. Everything else moves or changes the Script, so it stays locked, and a
+   * command added later is locked too until it is listed here.
+   */
+  const FOLLOWING_ALLOWED = new Set<Command['type']>([
+    'setViewport',
+    'setLineExtents',
+    'pickColor',
+    'setAppearance',
+    'nudgeFontSize',
+    'toggleMirror',
+    'savePreset',
+    'loadPreset',
+    'deletePreset',
+    'setOutput',
+    'setTheme',
+    'setRightColumnCollapsed',
+    'setOpenInMode',
+    'notify',
+    'dismissNotification',
+    'setNotificationDuration',
+    'startFollowing',
+    'followScript',
+    'followState',
+    'stopFollowing',
+  ]);
+  const MAX_SCRIPT_NAME = 100;
+  const MAX_MASTER_NAME = 40;
+  /** A Script from the network: cleaned like editor input, with a usable name; null if it has no lines. */
+  function cleanFollowed(raw: unknown): Script | null {
+    const given = raw as Partial<Script> | null | undefined;
+    if (!given || !Array.isArray(given.lines)) return null;
+    const name = typeof given.name === 'string' ? given.name.trim().slice(0, MAX_SCRIPT_NAME) : '';
+    return { name: name || 'Followed Script', lines: sanitizeLines(given.lines) };
+  }
+
   let mode: Mode = 'edit';
   /** Never persisted: every launch and every mode change starts locked. */
   let unlocked = false;
@@ -228,14 +281,16 @@ export function createCore(options: CoreOptions = {}): Core {
 
   function autosave(): void {
     lastSave = clock.now();
+    // While following, the session is still the Slave's own: a restart without following must find
+    // the Script, position, speed and mode it had, never the Master's.
     sessionStore.save({
-      script,
-      loadedScriptId,
-      position,
-      speedLevel,
+      script: prior ? prior.script : script,
+      loadedScriptId: prior ? prior.loadedScriptId : loadedScriptId,
+      position: prior ? prior.position : position,
+      speedLevel: prior ? prior.speedLevel : speedLevel,
       appearance,
       activePreset,
-      mode,
+      mode: prior ? prior.mode : mode,
       theme,
       rightColumnCollapsed,
       openInMode,
@@ -294,7 +349,19 @@ export function createCore(options: CoreOptions = {}): Core {
 
   function tick(): void {
     const now = clock.now();
-    if (playing || ring !== 0) {
+    if (following) {
+      // Move through the Master's Script lines at its rate, in this Slave's own wrapping; each
+      // `followState` puts it right again.
+      if (playing && followRate !== 0) {
+        position = clampPosition(
+          toVisual(toLineIndex(position) + (followRate * (now - lastTick)) / 1000),
+        );
+        if (followRate > 0 ? position >= maxPosition() : position <= minPosition) {
+          playing = false;
+          direction = 1;
+        }
+      }
+    } else if (playing || ring !== 0) {
       const rate =
         (playing ? direction * speedLevel * LINES_PER_SECOND_PER_LEVEL : 0) +
         ring * RING_MAX_LINES_PER_SECOND;
@@ -347,12 +414,21 @@ export function createCore(options: CoreOptions = {}): Core {
         .reverse(),
       notificationDurationMs,
       recentColors: [...recentColors],
+      following: following ? { ...following } : null,
     };
   }
 
   return {
     dispatch(command) {
       tick();
+      // Following: the transport, the Script and the library are the Master's to move (see above).
+      if (
+        following &&
+        !FOLLOWING_ALLOWED.has(command.type) &&
+        !(command.type === 'setMode' && command.mode === 'run')
+      ) {
+        return;
+      }
       switch (command.type) {
         case 'play': {
           const next = command.direction === 'reverse' ? -1 : 1;
@@ -621,6 +697,85 @@ export function createCore(options: CoreOptions = {}): Core {
         case 'dismissNotification': {
           const target = command.id ?? notifications[notifications.length - 1]?.id;
           notifications = notifications.filter((n) => n.id !== target);
+          break;
+        }
+        case 'startFollowing': {
+          const followed = cleanFollowed(command.script);
+          if (!followed) return;
+          const master =
+            typeof command.name === 'string'
+              ? command.name.trim().slice(0, MAX_MASTER_NAME).trim()
+              : '';
+          if (!following) {
+            prior = { script, loadedScriptId, extents, position, playStart, speedLevel, mode };
+          }
+          following = { name: master || 'Another NeoPrompter', masterEditing: false };
+          script = followed;
+          extents = script.lines.map(() => 1);
+          scriptRevision++;
+          loadedScriptId = null;
+          mode = 'run';
+          unlocked = false;
+          position = minPosition;
+          playStart = minPosition;
+          playing = false;
+          direction = 1;
+          ring = 0;
+          followRate = 0;
+          break;
+        }
+        case 'followScript': {
+          const followed = following && cleanFollowed(command.script);
+          if (!followed) return;
+          const index = toLineIndex(position);
+          script = followed;
+          extents = script.lines.map(() => 1);
+          scriptRevision++;
+          position = clampPosition(toVisual(index));
+          playStart = minPosition;
+          break;
+        }
+        case 'followState': {
+          const next = command.state;
+          if (!following || !next || (next.mode !== 'edit' && next.mode !== 'run')) return;
+          const { line, fraction } = next.anchor ?? { line: Number.NaN, fraction: Number.NaN };
+          if (!Number.isInteger(line) || line < 0 || !Number.isFinite(fraction)) return;
+          if (!Number.isFinite(next.rate) || !Number.isFinite(next.speedLevel)) return;
+          following = { ...following, masterEditing: next.mode === 'edit' };
+          if (next.mode === 'edit') {
+            // The Master is editing: hold what it last showed, until it is back in Run mode.
+            playing = false;
+            direction = 1;
+            followRate = 0;
+            break;
+          }
+          speedLevel = clampLevel(next.speedLevel);
+          position = clampPosition(toVisual(line + fraction));
+          followRate = next.rate;
+          playing =
+            next.playing === true &&
+            next.rate !== 0 &&
+            (next.rate > 0 ? position < maxPosition() : position > minPosition);
+          direction = playing && next.direction === 'reverse' ? -1 : 1;
+          break;
+        }
+        case 'stopFollowing': {
+          if (!following || !prior) return;
+          script = prior.script;
+          loadedScriptId = prior.loadedScriptId;
+          extents = prior.extents;
+          scriptRevision++;
+          position = clampPosition(prior.position);
+          playStart = clampPosition(prior.playStart);
+          speedLevel = prior.speedLevel;
+          mode = prior.mode;
+          unlocked = false;
+          playing = false;
+          direction = 1;
+          ring = 0;
+          followRate = 0;
+          following = null;
+          prior = null;
           break;
         }
         case 'setNotificationDuration':

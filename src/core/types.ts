@@ -36,6 +36,21 @@ export type OpenInMode = 'last' | Mode;
 /** Which way the Script is playing. It is always forward when it is not playing. */
 export type Direction = 'forward' | 'reverse';
 
+/**
+ * What a Master tells a Slave about where it reads (the `followState` command). The position is a
+ * Script line and how far into it, not visual lines, so a Slave that wraps the text differently
+ * reads the same words; for a position before the first line (the lead-in) `line` is 0 and
+ * `fraction` is negative. `rate` is Script lines per second at the anchor, negative in reverse.
+ */
+export interface FollowState {
+  mode: Mode;
+  playing: boolean;
+  direction: Direction;
+  speedLevel: number;
+  anchor: { line: number; fraction: number };
+  rate: number;
+}
+
 /** Commands go in. Every input and surface (Operator view, shuttle, keyboard, API) uses these. */
 export type Command =
   /** Plays forward unless `direction` says to play in reverse (Shift+Space). Playing again the other way turns round. */
@@ -131,7 +146,19 @@ export type Command =
   /** Dismiss the Notification with `id`, or the newest visible one when omitted. */
   | { type: 'dismissNotification'; id?: number }
   /** How long a Notification shows before it disappears on its own (persisted). */
-  | { type: 'setNotificationDuration'; ms: number };
+  | { type: 'setNotificationDuration'; ms: number }
+  /**
+   * Start following a Master (ADR 0007): show its Script, held in Run mode and locked, without
+   * saving it to the library. The Script and the Master's name come from the network, so both are
+   * cleaned. Asked again while following, it follows the new Script and keeps what the Slave had.
+   */
+  | { type: 'startFollowing'; name: string; script: Script }
+  /** The Master's Script changed: show the new one, on the same Script line. */
+  | { type: 'followScript'; script: Script }
+  /** Where the Master reads now, and whether and how fast it moves. */
+  | { type: 'followState'; state: FollowState }
+  /** Stop following: put back the Script, position, speed and mode the Slave had. */
+  | { type: 'stopFollowing' };
 
 /** Default, minimum and maximum Notification display time (ms), and how many stack at once. */
 export const DEFAULT_NOTIFICATION_MS = 8000;
@@ -295,6 +322,8 @@ export interface CoreState {
   notificationDurationMs: number;
   /** The ten most recently used text colors (`#rrggbb`), newest first. */
   recentColors: string[];
+  /** The Master this NeoPrompter is following, or null. `masterEditing`: it is in Edit mode, so this one holds. */
+  following: { name: string; masterEditing: boolean } | null;
 }
 
 /** What the Output may see: the core state without anything Operator-only (Notifications). */
