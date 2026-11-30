@@ -109,7 +109,7 @@ A quiet, non-modal note that a newer published version exists: a pill in the Ope
 _Avoid_: Auto-update, update prompt, upgrade dialog
 
 **Peer**:
-Another NeoPrompter running on the same local network, found automatically and listed in Preferences, Network. Finding a Peer only shows it exists; it does not connect to it.
+Another NeoPrompter running on the same local network, found automatically or added by its IP address, and listed in Preferences, Network. Finding a Peer only shows it exists; it does not connect to it.
 _Avoid_: Node, device, client, instance
 
 **Computer name**:

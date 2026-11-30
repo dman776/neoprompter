@@ -7,7 +7,7 @@ import type { ApiSettings, ApiView } from '../api';
 import type { QuickMessage } from '../api/producer';
 import type { WatchedFolderView } from '../watched-folder';
 import type { UpdateView } from '../updates';
-import type { DiscoveryChange, PeersView } from '../discovery';
+import type { AddManualPeerResult, DiscoveryChange, PeersView } from '../discovery';
 import type { FollowClientView, FollowStartResult } from '../follow';
 import type {
   ActionId,
@@ -43,6 +43,13 @@ const api = {
   },
   setDiscoverySettings: (change: DiscoveryChange): Promise<PeersView> =>
     ipcRenderer.invoke(IPC.peersSet, change),
+  addManualPeer: (request: {
+    address: string;
+    port?: number;
+    token?: string;
+  }): Promise<AddManualPeerResult> => ipcRenderer.invoke(IPC.peersAddManual, request),
+  removeManualPeer: (request: { address: string; port: number }): Promise<PeersView> =>
+    ipcRenderer.invoke(IPC.peersRemoveManual, request),
   setApiSettings: (settings: ApiSettings): Promise<ApiView> =>
     ipcRenderer.invoke(IPC.apiSet, settings),
   getQuickMessages: (): Promise<QuickMessage[]> => ipcRenderer.invoke(IPC.quickMessagesGet),

@@ -8,6 +8,7 @@ import { systemClock } from '../core/clock';
 import { createDiscovery, DEFAULT_REQUERY_MS, type PeersView } from '../discovery';
 import { createNetworkWatcher } from '../discovery/networkWatcher';
 import { createBonjourTransport } from '../discovery/bonjourTransport';
+import { createHttpPeerProbe } from './httpProbe';
 import { createCore, lineText, outputState, type Command, type CoreState } from '../core';
 import { createFileLibraryStorage } from '../library';
 import { IPC } from '../shared/ipc';
@@ -465,6 +466,10 @@ app.whenReady().then(() => {
   // Peer discovery (ADR 0006): announce while the API listens, and list other NeoPrompters.
   // NEOPROMPTER_NO_DISCOVERY keeps a run, such as the e2e tests, off the network.
   const computerName = os.hostname().split('.')[0];
+  // The tokens a Slave knows, by Master id, are also what a Peer added by address is asked with.
+  const followStore = createFileFollowSettingsStore(
+    path.join(app.getPath('userData'), 'follow-settings.json'),
+  );
   const discovery = createDiscovery({
     transport: createBonjourTransport({ hostname: computerName }),
     clock: systemClock,
@@ -474,6 +479,12 @@ app.whenReady().then(() => {
     store: createFileDiscoverySettingsStore(
       path.join(app.getPath('userData'), 'discovery-settings.json'),
     ),
+    probe: createHttpPeerProbe(),
+    tokenFor: (id) => followStore.load().tokens[id] ?? '',
+    rememberToken: (id, token) => {
+      const saved = followStore.load();
+      followStore.save({ ...saved, tokens: { ...saved.tokens, [id]: token } });
+    },
   });
   const discoveryOn = !process.env.NEOPROMPTER_NO_DISCOVERY;
   if (discoveryOn) {
@@ -495,6 +506,18 @@ app.whenReady().then(() => {
     await discovery.apply(change ?? {});
     return peersView();
   });
+  ipcMain.handle(IPC.peersAddManual, async (_e, request) => {
+    const r = await discovery.addManual({
+      address: typeof request?.address === 'string' ? request.address : '',
+      port: typeof request?.port === 'number' ? request.port : undefined,
+      token: typeof request?.token === 'string' ? request.token : undefined,
+    });
+    return r.ok ? { ok: true, view: peersView() } : r;
+  });
+  ipcMain.handle(IPC.peersRemoveManual, (_e, request) => {
+    discovery.removeManual(String(request?.address ?? ''), Number(request?.port));
+    return peersView();
+  });
 
   const api = createApiController(
     core,
@@ -510,9 +533,6 @@ app.whenReady().then(() => {
     },
   );
   // Following another NeoPrompter (ADR 0007): the Slave side. Not a Master while it follows.
-  const followStore = createFileFollowSettingsStore(
-    path.join(app.getPath('userData'), 'follow-settings.json'),
-  );
   const followClient = createFollowClient({
     transport: createHttpFollowTransport(),
     scheduler: {

@@ -5,6 +5,7 @@ import {
   createMemoryDiscoverySettingsStore,
   MAX_COMPUTER_NAME,
   type DiscoverySettings,
+  type ProbeResult,
 } from './index';
 import { createFakeTransport } from './fakeTransport';
 
@@ -220,7 +221,13 @@ describe('Peer discovery', () => {
     it('saves what it was given', async () => {
       const { discovery, store } = setup();
       await discovery.apply({ name: 'FOH', enabled: false });
-      expect(store.load()).toEqual({ id: 'me', enabled: false, name: 'FOH', sharing: false });
+      expect(store.load()).toEqual({
+        id: 'me',
+        enabled: false,
+        name: 'FOH',
+        sharing: false,
+        manual: [],
+      });
     });
 
     it('announces under a new name after a goodbye for the old one', async () => {
@@ -654,5 +661,166 @@ describe('Peer discovery', () => {
       await discovery.setFollowing(true);
       expect(transport.announced).toHaveLength(count);
     });
+  });
+});
+
+describe('Peers added by address', () => {
+  const MASTER: ProbeResult = {
+    kind: 'ok',
+    id: 'master-1',
+    name: 'DQMacPro',
+    version: '0.5.2',
+    auth: true,
+    follow: 1,
+  };
+
+  function withProbe(initial: ProbeResult = MASTER, saved?: Partial<DiscoverySettings>) {
+    const store = createMemoryDiscoverySettingsStore(saved);
+    const transport = createFakeTransport();
+    const clock = createFakeClock();
+    const asked: Array<{ address: string; port: number; token: string }> = [];
+    const kept: Record<string, string> = {};
+    let answer = initial;
+    const discovery = createDiscovery({
+      transport,
+      clock,
+      newId: () => 'me',
+      defaultName: 'Booth',
+      version: '0.5.2',
+      store,
+      probe: async (address, port, token) => {
+        asked.push({ address, port, token });
+        return answer;
+      },
+      tokenFor: (id) => kept[id] ?? '',
+      rememberToken: (id, token) => (kept[id] = token),
+    });
+    return {
+      discovery,
+      store,
+      asked,
+      kept,
+      transport,
+      answer: (next: ProbeResult) => (answer = next),
+    };
+  }
+
+  it('lists a Peer added by address, as the Peer says it is, and keeps it', async () => {
+    const { discovery, store } = withProbe();
+    const result = await discovery.addManual({ address: '192.168.0.112' });
+    expect(result.ok).toBe(true);
+    expect(discovery.getView().peers).toEqual([
+      {
+        id: 'master-1',
+        name: 'DQMacPro',
+        address: '192.168.0.112',
+        port: 4780,
+        version: '0.5.2',
+        auth: true,
+        followable: true,
+        followNote: 'Can be followed',
+        manual: true,
+      },
+    ]);
+    expect(store.load().manual).toEqual([{ address: '192.168.0.112', port: 4780, id: 'master-1' }]);
+  });
+
+  it('asks again on every tick and says when the Peer stops answering', async () => {
+    const { discovery, answer } = withProbe();
+    await discovery.addManual({ address: '192.168.0.112', port: 4781 });
+    answer({ kind: 'unreachable' });
+    await discovery.tick();
+    expect(discovery.getView().peers[0]).toMatchObject({
+      name: 'DQMacPro',
+      followable: false,
+      followNote: 'Not answering',
+    });
+    answer(MASTER);
+    await discovery.tick();
+    expect(discovery.getView().peers[0]).toMatchObject({ followable: true });
+  });
+
+  it('shows saved Peers again at start, asking with the token it kept', async () => {
+    const { discovery, asked, kept } = withProbe(MASTER, {
+      manual: [{ address: '192.168.0.112', port: 4780, id: 'master-1' }],
+    });
+    kept['master-1'] = 'secret';
+    await discovery.start();
+    expect(asked).toEqual([{ address: '192.168.0.112', port: 4780, token: 'secret' }]);
+    expect(discovery.getView().peers[0]).toMatchObject({ name: 'DQMacPro', manual: true });
+  });
+
+  it('keeps the token typed when adding, so following does not ask again', async () => {
+    const { discovery, asked, kept } = withProbe();
+    await discovery.addManual({ address: '192.168.0.112', token: ' secret ' });
+    expect(asked[0].token).toBe('secret');
+    expect(kept).toEqual({ 'master-1': 'secret' });
+  });
+
+  it('asks for the token when the Peer wants one, and adds nothing', async () => {
+    const { discovery, store } = withProbe({ kind: 'needsToken' });
+    const result = await discovery.addManual({ address: '192.168.0.112' });
+    expect(result).toEqual({
+      ok: false,
+      needsToken: true,
+      message: 'It needs the access token',
+    });
+    expect(store.load().manual).toEqual([]);
+    expect(discovery.getView().peers).toEqual([]);
+  });
+
+  it('says so when nothing answers', async () => {
+    const { discovery } = withProbe({ kind: 'unreachable' });
+    const result = await discovery.addManual({ address: '192.168.0.112' });
+    expect(result).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('Nothing answered'),
+    });
+  });
+
+  it('only accepts an IP address on the local network, and never asks otherwise', async () => {
+    const { discovery, asked } = withProbe();
+    for (const address of ['8.8.8.8', 'example.com', '', '192.168.0.1%en0']) {
+      const result = await discovery.addManual({ address });
+      expect(result.ok).toBe(false);
+    }
+    expect(asked).toEqual([]);
+  });
+
+  it('refuses a bad port, a repeat, and this computer itself', async () => {
+    const { discovery } = withProbe();
+    expect((await discovery.addManual({ address: '192.168.0.112', port: 80 })).ok).toBe(false);
+    expect((await discovery.addManual({ address: '192.168.0.112' })).ok).toBe(true);
+    expect((await discovery.addManual({ address: '192.168.0.112' })).ok).toBe(false);
+    const self = withProbe({ ...MASTER, id: 'me' } as ProbeResult);
+    expect(await self.discovery.addManual({ address: '192.168.0.113' })).toEqual({
+      ok: false,
+      message: 'That is this computer',
+    });
+  });
+
+  it('removes a Peer added by address', async () => {
+    const { discovery, store } = withProbe();
+    await discovery.addManual({ address: '192.168.0.112' });
+    expect(discovery.removeManual('192.168.0.112', 4780).peers).toEqual([]);
+    expect(store.load().manual).toEqual([]);
+  });
+
+  it('lists a Peer once when the network finds it too', async () => {
+    const { discovery, transport } = withProbe();
+    await discovery.start();
+    await discovery.addManual({ address: '192.168.0.112' });
+    transport.hear({
+      id: 'master-1',
+      name: 'DQMacPro',
+      port: 4780,
+      version: '0.5.2',
+      auth: true,
+      follow: 1,
+      addresses: ['192.168.0.112'],
+    });
+    const peers = discovery.getView().peers;
+    expect(peers).toHaveLength(1);
+    expect(peers[0].manual).toBeUndefined();
   });
 });

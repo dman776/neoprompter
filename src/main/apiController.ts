@@ -19,6 +19,7 @@ import {
 } from '../api/producer';
 import type { Core } from '../core';
 import { createFollowRoutes } from '../api/follow';
+import { FOLLOW_PROTOCOL } from '../discovery/settings';
 
 /** What the controller tells Peer discovery: where the API is, or that it is gone. */
 export interface ApiPresence {
@@ -66,6 +67,13 @@ export function createApiController(
       token: settings.token,
       extraRoutes: [...createProducerRoutes(quickMessages), ...(followRoutes?.routes ?? [])],
       version,
+      peerInfo:
+        follow &&
+        (() => ({
+          ...follow.identity(),
+          auth: settings.token !== '',
+          follow: follow.isSharing() ? FOLLOW_PROTOCOL : null,
+        })),
       // What the Producer sends here reaches the Slaves that follow this NeoPrompter as well.
       onNotify: (notification) => followRoutes?.notify(notification),
     });
