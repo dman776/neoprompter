@@ -497,13 +497,16 @@
 
 /* The Masters panel under the Text box: who to follow, at a glance. */
 .run-follow .follow-status {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+  /* The text above its button: beside each other they do not fit the column, and wrap. */
+  display: grid;
+  justify-items: start;
+  gap: 6px;
   padding: 8px 14px;
   border-bottom: 1px solid var(--border);
   font-size: 12px;
+}
+.run-follow .follow-status button {
+  white-space: nowrap;
 }
 .run-follow .follow-problem {
   margin: 0;
