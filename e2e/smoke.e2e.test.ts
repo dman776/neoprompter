@@ -754,14 +754,14 @@ describe('the running app', () => {
   it('changes the Output text size from Run mode, and the Output follows', async () => {
     await dispatch({ type: 'setMode', mode: 'run' });
     const before = (await state()).appearance.fontSize;
-    await operator.getByRole('button', { name: 'Larger text' }).click();
+    await operator.getByRole('button', { name: 'Larger text', exact: true }).click();
     await vi.waitFor(async () => expect((await state()).appearance.fontSize).toBe(before + 4));
     await expect
       .poll(() =>
         output.evaluate(() => getComputedStyle(document.getElementById('text')!).fontSize),
       )
       .toBe(`${before + 4}px`);
-    await operator.getByRole('button', { name: 'Smaller text' }).click();
+    await operator.getByRole('button', { name: 'Smaller text', exact: true }).click();
     await vi.waitFor(async () => expect((await state()).appearance.fontSize).toBe(before));
   });
 
@@ -1058,7 +1058,7 @@ describe('the running app', () => {
     await dispatch({ type: 'setSpeed', level: 3 });
     const font = (await state()).appearance.fontSize;
     // Click A+: the button keeps the focus, as a click leaves it.
-    await operator.getByRole('button', { name: 'Larger text' }).click();
+    await operator.getByRole('button', { name: 'Larger text', exact: true }).click();
     await vi.waitFor(async () => expect((await state()).appearance.fontSize).toBe(font + 4));
     await operator.keyboard.press('Space');
     await vi.waitFor(async () => expect((await state()).playing).toBe(true));
