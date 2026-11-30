@@ -491,6 +491,15 @@ describe('Peer discovery', () => {
     });
   });
 
+  describe('identity', () => {
+    it('gives the id and the name Peers see, for the hello of a Master', async () => {
+      const { discovery } = setup();
+      expect(discovery.identity()).toEqual({ id: 'me', name: 'Booth' });
+      await discovery.apply({ name: 'FOH Mac' });
+      expect(discovery.identity()).toEqual({ id: 'me', name: 'FOH Mac' });
+    });
+  });
+
   describe('sharing', () => {
     async function running(auth: boolean, saved?: Partial<DiscoverySettings>) {
       const s = setup(saved);

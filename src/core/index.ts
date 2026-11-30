@@ -8,6 +8,7 @@ export type {
   CoreState,
   Direction,
   FollowState,
+  FollowView,
   LibraryEntry,
   Mode,
   OpenInMode,

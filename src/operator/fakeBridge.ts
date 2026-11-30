@@ -83,6 +83,7 @@ export function createFakeBridge(
       error: null,
       sharing: false,
       canShare: false,
+      followers: [],
       peers: [],
     }),
     setDiscoverySettings: async () => ({
@@ -93,6 +94,7 @@ export function createFakeBridge(
       error: null,
       sharing: false,
       canShare: false,
+      followers: [],
       peers: [],
     }),
     getButtonMapping: async () => ({ mapping: { ...defaultButtonMapping }, actions: [] }),

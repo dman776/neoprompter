@@ -37,10 +37,10 @@ export type OpenInMode = 'last' | Mode;
 export type Direction = 'forward' | 'reverse';
 
 /**
- * What a Master tells a Slave about where it reads (the `followState` command). The position is a
- * Script line and how far into it, not visual lines, so a Slave that wraps the text differently
- * reads the same words; for a position before the first line (the lead-in) `line` is 0 and
- * `fraction` is negative. `rate` is Script lines per second at the anchor, negative in reverse.
+ * Where a Master reads and how fast it moves: what it tells a Slave (`Core.getFollowView`) and
+ * what a Slave's core takes (the `followState` command). The position is a Script line and how far
+ * into it, not visual lines, so a Slave that wraps the text differently reads the same words. For
+ * a position before the first line (the lead-in) `line` is 0 and `fraction` is negative.
  */
 export interface FollowState {
   mode: Mode;
@@ -48,7 +48,14 @@ export interface FollowState {
   direction: Direction;
   speedLevel: number;
   anchor: { line: number; fraction: number };
+  /** Script lines per second at the anchor, negative in reverse, 0 when not playing. */
   rate: number;
+}
+
+/** A Master's `FollowState` plus the revision of the Script it reads. */
+export interface FollowView extends FollowState {
+  /** Bumps whenever the Script's content changes; a Slave fetches the Script again on a new one. */
+  revision: number;
 }
 
 /** Commands go in. Every input and surface (Operator view, shuttle, keyboard, API) uses these. */

@@ -5,7 +5,7 @@ import os from 'node:os';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { systemClock } from '../core/clock';
-import { createDiscovery, DEFAULT_REQUERY_MS } from '../discovery';
+import { createDiscovery, DEFAULT_REQUERY_MS, type PeersView } from '../discovery';
 import { createNetworkWatcher } from '../discovery/networkWatcher';
 import { createBonjourTransport } from '../discovery/bonjourTransport';
 import { createCore, lineText, outputState, type Command, type CoreState } from '../core';
@@ -485,8 +485,13 @@ app.whenReady().then(() => {
     setInterval(() => network.check(), NETWORK_CHECK_MS);
     powerMonitor.on('resume', () => void discovery.networkChanged());
   }
-  ipcMain.handle(IPC.peersGet, () => discovery.getView());
-  ipcMain.handle(IPC.peersSet, (_e, change) => discovery.apply(change ?? {}));
+  // What Preferences shows: discovery, plus the Slaves connected to this NeoPrompter's API.
+  const peersView = (): PeersView => ({ ...discovery.getView(), followers: api.getFollowers() });
+  ipcMain.handle(IPC.peersGet, () => peersView());
+  ipcMain.handle(IPC.peersSet, async (_e, change) => {
+    await discovery.apply(change ?? {});
+    return peersView();
+  });
 
   const api = createApiController(
     core,
@@ -495,6 +500,11 @@ app.whenReady().then(() => {
     undefined,
     app.getVersion(),
     discoveryOn ? discovery : undefined,
+    {
+      // Sharing is a discovery setting (it needs the token), and only counts while discovery runs.
+      isSharing: () => discoveryOn && discovery.getView().sharing,
+      identity: () => discovery.identity(),
+    },
   );
   ipcMain.handle(IPC.appVersionGet, () => app.getVersion());
   ipcMain.handle(IPC.apiGet, () => api.getView());

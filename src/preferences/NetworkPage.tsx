@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { ApiView } from '../api';
 import type { QuickMessage } from '../api/producer';
-import type { DiscoverySettings, DiscoveryView } from '../discovery';
+import type { DiscoveryChange, PeersView } from '../discovery';
 // A value, so it comes from settings.ts: the discovery index reaches Node's http, which a
 // renderer cannot bundle.
 import { MAX_COMPUTER_NAME } from '../discovery/settings';
@@ -205,7 +205,7 @@ export function QuickMessagesTab({ bridge }: PageProps) {
 export function PeersTab({ bridge }: PageProps) {
   const polled = usePeersView(bridge);
   // What the last save returned is newer than the poll, until the poll catches up.
-  const [saved, setSaved] = useState<DiscoveryView | null>(null);
+  const [saved, setSaved] = useState<PeersView | null>(null);
   const view = saved ?? polled;
   useEffect(() => setSaved(null), [polled]);
   if (!view) return null;
@@ -217,14 +217,13 @@ function Peers({
   onSaved,
   bridge,
 }: {
-  view: DiscoveryView;
-  onSaved: (view: DiscoveryView) => void;
+  view: PeersView;
+  onSaved: (view: PeersView) => void;
   bridge: PageProps['bridge'];
 }) {
   const [name, setName] = useState(view.name);
   useEffect(() => setName(view.name), [view.name]);
-  const save = (change: Partial<DiscoverySettings>) =>
-    void bridge.setDiscoverySettings(change).then(onSaved);
+  const save = (change: DiscoveryChange) => void bridge.setDiscoverySettings(change).then(onSaved);
   const commitName = () => {
     const clean = name.trim();
     setName(clean);
@@ -281,6 +280,13 @@ function Peers({
           On
         </label>
       </Row>
+      {view.sharing && (
+        <p className="pf-status">
+          {view.followers.length > 0
+            ? `Followed by: ${view.followers.join(', ')}`
+            : 'Nobody is following yet.'}
+        </p>
+      )}
       <p className="pf-status">This computer: {view.self}</p>
       {view.error && (
         <p className="pf-notice" role="status">

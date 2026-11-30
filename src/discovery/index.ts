@@ -48,6 +48,12 @@ export interface PeerView {
   followNote: string;
 }
 
+/** What Preferences shows in Network > Peers: discovery, plus who follows this NeoPrompter. */
+export interface PeersView extends DiscoveryView {
+  /** Computer names of the NeoPrompters following this one now. */
+  followers: string[];
+}
+
 export interface DiscoveryView {
   /** Peer discovery is switched on in Preferences. */
   enabled: boolean;
@@ -304,6 +310,8 @@ export function createDiscovery(deps: {
       wanted = null;
       await reconcile();
     },
+    /** This NeoPrompter as a Master presents itself: its id and the name Peers see. */
+    identity: () => ({ id: settings.id, name: selfName() }),
     getView: view,
   };
 }
