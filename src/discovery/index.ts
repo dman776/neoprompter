@@ -40,6 +40,8 @@ export interface PeerView {
   id: string;
   name: string;
   address: string;
+  /** The port its API listens on, which following needs. */
+  port: number;
   version: string;
   auth: boolean;
   /** This app can follow it now: it shares, in a version this app speaks. */
@@ -63,8 +65,10 @@ export interface DiscoveryView {
   self: string;
   /** The computer's own name, which an empty Computer name falls back to. */
   defaultName: string;
-  /** Other NeoPrompters may follow this one. */
+  /** Other NeoPrompters may follow this one. False while this one follows another. */
   sharing: boolean;
+  /** This NeoPrompter is following another, so it is not a Master meanwhile. */
+  followingAnother: boolean;
   /** Sharing can be switched on: an access token is set. */
   canShare: boolean;
   /** Why the network cannot be searched, in plain words; null while it can. */
@@ -144,6 +148,8 @@ export function createDiscovery(deps: {
   }
   /** An access token is set, as the API last said; sharing needs one. */
   let tokenSet = false;
+  /** This NeoPrompter follows another: it cannot be followed, so no chains and no loops. */
+  let followingAnother = false;
   const peers = new Map<string, PeerView>();
   const lastHeard = new Map<string, number>();
   /** What the API wants announced (null while it is not listening), whether or not we are on. */
@@ -166,6 +172,7 @@ export function createDiscovery(deps: {
         id: p.id,
         name: p.name,
         address,
+        port: p.port,
         version: p.version,
         auth: p.auth,
         ...followState(p.follow),
@@ -209,7 +216,7 @@ export function createDiscovery(deps: {
         name: selfName(),
         version: deps.version,
         ...wanted,
-        follow: settings.sharing && wanted.auth ? FOLLOW_PROTOCOL : null,
+        follow: settings.sharing && wanted.auth && !followingAnother ? FOLLOW_PROTOCOL : null,
       };
       const same = announced && next && JSON.stringify(announced) === JSON.stringify(next);
       if (same || (!announced && !next)) return;
@@ -250,8 +257,9 @@ export function createDiscovery(deps: {
     self: selfName(),
     error,
     defaultName: deps.defaultName,
-    sharing: settings.sharing,
-    canShare: tokenSet,
+    sharing: settings.sharing && !followingAnother,
+    followingAnother,
+    canShare: tokenSet && !followingAnother,
     peers: [...peers.values()].sort((a, b) => a.name.localeCompare(b.name)),
   });
 
@@ -267,11 +275,17 @@ export function createDiscovery(deps: {
         ...settings,
         ...(enabled !== undefined && { enabled }),
         ...(name !== undefined && { name }),
-        ...(sharing !== undefined && { sharing: sharing && tokenSet }),
+        ...(sharing !== undefined && { sharing: sharing && tokenSet && !followingAnother }),
       });
       store.save(settings);
       await reconcile();
       return view();
+    },
+    /** This NeoPrompter starts or stops following another one; while it does it is not a Master. */
+    async setFollowing(on: boolean): Promise<void> {
+      if (followingAnother === on) return;
+      followingAnother = on;
+      await reconcile();
     },
     /** Says where the API listens; a changed port or token gets a goodbye for the old one first. */
     async announce(next: { port: number; auth: boolean }): Promise<void> {

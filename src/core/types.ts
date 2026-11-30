@@ -164,6 +164,8 @@ export type Command =
   | { type: 'followScript'; script: Script }
   /** Where the Master reads now, and whether and how fast it moves. */
   | { type: 'followState'; state: FollowState }
+  /** The Master went quiet: stop moving, where the Slave is now, until a new `followState` arrives. */
+  | { type: 'followFreeze' }
   /** Stop following: put back the Script, position, speed and mode the Slave had. */
   | { type: 'stopFollowing' };
 

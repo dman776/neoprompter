@@ -269,6 +269,31 @@ describe('following: position and movement', () => {
     });
   });
 
+  it('stops where it is when the Master goes quiet, instead of running on at the last rate', () => {
+    const { core, clock, master } = following();
+    master({ playing: true, rate: 1 });
+    clock.advance(1000);
+    core.dispatch({ type: 'followFreeze' });
+    const held = core.getState();
+    clock.advance(5000);
+    expect(core.getState()).toMatchObject({
+      position: held.position,
+      playing: false,
+      direction: 'forward',
+      following: { name: 'FOH Mac', masterEditing: false },
+    });
+    expect(held.position).toBeCloseTo(1);
+  });
+
+  it('carries on from a new state after being held', () => {
+    const { core, clock, master } = following();
+    master({ playing: true, rate: 1 });
+    core.dispatch({ type: 'followFreeze' });
+    master({ playing: true, anchor: { line: 2, fraction: 0 }, rate: 1 });
+    clock.advance(1000);
+    expect(core.getState().position).toBeGreaterThan(4);
+  });
+
   it('keeps the same Script line when the Master’s Script changes', () => {
     const { core, master, report } = following();
     master({ anchor: { line: 2, fraction: 0 } });
@@ -310,6 +335,7 @@ describe('following: position and movement', () => {
   it('ignores states and Scripts from a Master when it is not following', () => {
     const { core, master } = setup();
     const before = core.getState();
+    core.dispatch({ type: 'followFreeze' });
     master({ anchor: { line: 2, fraction: 0 }, playing: true, rate: 1 });
     core.dispatch({ type: 'followScript', script: MASTER });
     expect(core.getState()).toEqual(before);

@@ -15,6 +15,9 @@ import { createFilePresetStore } from './filePresetStore';
 import { createFileSessionStore } from './fileSessionStore';
 import { createJsonFile, libraryFileIo } from './jsonFile';
 import { createApiController } from './apiController';
+import { createFileFollowSettingsStore } from './fileFollowSettingsStore';
+import { createHttpFollowTransport } from './followHttp';
+import { createFollowClient } from '../follow';
 import { createFileQuickMessageStore } from './fileQuickMessageStore';
 import { createFileWatchedFolderStore } from './fileWatchedFolderStore';
 import { createWatchedFolderSettings, describeResult } from '../watched-folder';
@@ -506,6 +509,67 @@ app.whenReady().then(() => {
       identity: () => discovery.identity(),
     },
   );
+  // Following another NeoPrompter (ADR 0007): the Slave side. Not a Master while it follows.
+  const followStore = createFileFollowSettingsStore(
+    path.join(app.getPath('userData'), 'follow-settings.json'),
+  );
+  const followClient = createFollowClient({
+    transport: createHttpFollowTransport(),
+    scheduler: {
+      after: (ms, fn) => {
+        const timer = setTimeout(fn, ms);
+        return () => clearTimeout(timer);
+      },
+    },
+    store: followStore,
+    dispatch: (command) => core.dispatch(command),
+    notify: (text) => core.dispatch({ type: 'notify', text }),
+    ownName: () => discovery.identity().name,
+  });
+  followClient.subscribe((view) => {
+    void discovery.setFollowing(
+      view.status === 'connecting' || view.status === 'following' || view.status === 'lost',
+    );
+    sendToWindows(IPC.followView, () => view);
+  });
+  ipcMain.handle(IPC.followGet, () => followClient.getView());
+  ipcMain.handle(IPC.followStop, async () => {
+    await followClient.stop();
+    return followClient.getView();
+  });
+  ipcMain.handle(IPC.followStart, async (_e, request: { id?: unknown; token?: unknown }) => {
+    const peer = discovery.getView().peers.find((p) => p.id === request?.id);
+    if (!peer) return { ok: false, message: 'That NeoPrompter is not on the network any more' };
+    if (!peer.followable) return { ok: false, message: peer.followNote };
+    const given = typeof request.token === 'string' ? request.token.trim() : '';
+    const token = given || followStore.load().tokens[peer.id] || '';
+    if (!token) return { ok: false, needsToken: true, message: 'It needs the access token' };
+    await followClient.follow({
+      id: peer.id,
+      name: peer.name,
+      address: peer.address,
+      port: peer.port,
+      token,
+    });
+    const view = followClient.getView();
+    if (view.status === 'refused') {
+      // Nothing will fix this but the Operator: say what, and whether a different token might.
+      return {
+        ok: false,
+        needsToken: /token/i.test(view.reason ?? ''),
+        message: view.reason,
+        view,
+      };
+    }
+    return { ok: true, view };
+  });
+  // Discovery finding a lost Master again, perhaps at another address, is worth a retry at once.
+  setInterval(() => {
+    const view = followClient.getView();
+    if (view.status !== 'lost' || !view.master) return;
+    const peer = discovery.getView().peers.find((p) => p.id === view.master?.id);
+    if (peer) followClient.masterFound({ id: peer.id, address: peer.address, port: peer.port });
+  }, 2000);
   ipcMain.handle(IPC.appVersionGet, () => app.getVersion());
   ipcMain.handle(IPC.apiGet, () => api.getView());
   ipcMain.handle(IPC.apiSet, (_e, settings) => api.apply(settings));

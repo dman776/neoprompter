@@ -210,6 +210,7 @@ export function createCore(options: CoreOptions = {}): Core {
     'startFollowing',
     'followScript',
     'followState',
+    'followFreeze',
     'stopFollowing',
   ]);
   const MAX_SCRIPT_NAME = 100;
@@ -762,6 +763,12 @@ export function createCore(options: CoreOptions = {}): Core {
           direction = playing && next.direction === 'reverse' ? -1 : 1;
           break;
         }
+        case 'followFreeze':
+          if (!following) return;
+          playing = false;
+          direction = 1;
+          followRate = 0;
+          break;
         case 'stopFollowing': {
           if (!following || !prior) return;
           script = prior.script;
