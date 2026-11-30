@@ -532,6 +532,9 @@ app.whenReady().then(() => {
     );
     sendToWindows(IPC.followView, () => view);
   });
+  // It was following when it last quit: look for that Master, and follow it again once discovery
+  // has it (the check below hands it the address). The pill shows "Looking for ..." meanwhile.
+  followClient.resumeSaved();
   ipcMain.handle(IPC.followGet, () => followClient.getView());
   ipcMain.handle(IPC.followStop, async () => {
     await followClient.stop();

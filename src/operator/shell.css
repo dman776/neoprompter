@@ -162,3 +162,69 @@
     transform: translateY(-8px);
   }
 }
+
+/* The note in the Button bar while following another NeoPrompter. */
+.follow-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 420px;
+  padding: 3px 4px 3px 10px;
+  border: 1px solid var(--accent, #4aa3ff);
+  border-radius: 999px;
+  font-size: 12px;
+}
+.follow-pill > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.follow-pill[data-status='lost'],
+.follow-pill[data-status='refused'] {
+  border-color: #e0a030;
+}
+.follow-pill button {
+  flex: none;
+  padding: 2px 8px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.follow-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.5);
+}
+.follow-dialog {
+  max-width: 420px;
+  padding: 18px 20px;
+  border: 1px solid var(--border, #444);
+  border-radius: 10px;
+  background: var(--surface, #1b1f27);
+  color: var(--text, #eee);
+}
+.follow-dialog p {
+  margin: 0 0 10px;
+}
+.follow-dialog-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
+}
+.follow-dialog-buttons button {
+  padding: 6px 12px;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}

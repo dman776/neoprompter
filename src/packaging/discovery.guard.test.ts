@@ -22,12 +22,12 @@ describe('Peer discovery guards (ADR 0006)', () => {
     expect(offenders).toEqual([]);
   });
 
-  it('renderers take only types from modules that reach Node (the API server, the discovery index)', () => {
-    // `../api` and `../discovery` reach node:http and the mDNS library. A value import of either
+  it('renderers take only types from modules that reach Node (the API server, the discovery index, the follow client)', () => {
+    // `../api` and `../discovery` reach node:http and the mDNS library, and `../follow` is the Slave's network client. A value import of either
     // pulls them into a browser bundle and breaks the build, which typecheck does not catch.
     // Values a renderer needs live in files with no Node imports, such as `discovery/settings`.
     const valueImport =
-      /(?:import|export)\s+(?!type\b)(?:[^;'"]*?)from\s+['"](?:\.\.?\/)+(?:api|discovery)(?:\/index)?['"]/;
+      /(?:import|export)\s+(?!type\b)(?:[^;'"]*?)from\s+['"](?:\.\.?\/)+(?:api|discovery|follow)(?:\/index)?['"]/;
     const renderers = ['src/operator', 'src/preferences', 'src/shuttle', 'src/output'];
     const offenders = renderers
       .flatMap(files)

@@ -49,6 +49,15 @@ export interface FollowClientView {
   reason: string | null;
 }
 
+/** What starting to follow answers to Preferences: whether it is under way, and if not, why. */
+export interface FollowStartResult {
+  ok: boolean;
+  /** A token is missing or was not accepted, so asking for one may fix it. */
+  needsToken?: boolean;
+  message?: string | null;
+  view?: FollowClientView;
+}
+
 /** Without a word from the Master for this long (three heartbeats), it counts as lost. */
 export const WATCHDOG_MS = 3500;
 /** Waits between tries to reach a lost Master; the last one repeats for as long as it takes. */
@@ -73,6 +82,12 @@ export interface FollowClient {
   follow(master: MasterRef): Promise<void>;
   /** Stops following and puts the Slave back as it was. */
   stop(): Promise<void>;
+  /**
+   * After a restart: looks for the Master it was following when it last stopped (`masterFound`
+   * connects once discovery has it). False when it was not following, or has no token for that
+   * Master any more, in which case it forgets it was.
+   */
+  resumeSaved(): boolean;
   /** Discovery heard the Master again: tries at once, at the address it has now. */
   masterFound(found: { id: string; address: string; port: number }): void;
   getView(): FollowClientView;
@@ -326,7 +341,14 @@ export function createFollowClient(deps: FollowDeps): FollowClient {
 
   return {
     async follow(next) {
-      if (master?.id === next.id && ['connecting', 'following', 'lost'].includes(status)) return;
+      // Already on it, unless it is only looking for the Master (no address yet): that connects now.
+      if (
+        master?.id === next.id &&
+        master.address !== '' &&
+        ['connecting', 'following', 'lost'].includes(status)
+      ) {
+        return;
+      }
       closeConnection();
       cancelRetry();
       master = next;
@@ -346,6 +368,21 @@ export function createFollowClient(deps: FollowDeps): FollowClient {
       lostSaid = false;
       deps.store.save({ ...deps.store.load(), following: null });
       setStatus('idle', null);
+    },
+    resumeSaved() {
+      const saved = deps.store.load();
+      const was = saved.following;
+      if (!was) return false;
+      const token = saved.tokens[was.id];
+      if (!token) {
+        deps.store.save({ ...saved, following: null });
+        return false;
+      }
+      master = { id: was.id, name: was.name, address: '', port: 0, token };
+      attempt = 0;
+      lostSaid = false;
+      setStatus('lost', `Looking for ${was.name}`);
+      return true;
     },
     masterFound(found) {
       if (!master || master.id !== found.id) return;

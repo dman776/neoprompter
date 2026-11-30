@@ -6,6 +6,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createCore, createFakeClock, createMemoryPresetStore } from '../core';
 import { createFakeBridge } from '../operator/fakeBridge';
+import type { PreferencesBridge } from '../operator/useCoreState';
 import type { DiscoveryChange, PeersView } from '../discovery';
 import type { ApiView } from '../api';
 import type { QuickMessage } from '../api/producer';
@@ -66,6 +67,7 @@ async function mount(
     applyError?: string;
     watched?: { path: string; missing?: boolean; lastResult?: string };
     peers?: Partial<PeersView>;
+    startFollowing?: PreferencesBridge['startFollowing'];
   } = {},
 ) {
   let api: ApiView = { ...baseApi, ...options.api };
@@ -87,7 +89,8 @@ async function mount(
   const core = createCore({ clock: createFakeClock(), presetStore: createMemoryPresetStore() });
   // The real Key binding rules behind the fake bridge, as the main process has them.
   const keys = createInputService(core, { load: () => null, save: () => {} });
-  const { bridge, dispatched } = createFakeBridge(core, {
+  const { bridge, dispatched, follow } = createFakeBridge(core, {
+    ...(options.startFollowing && { startFollowing: options.startFollowing }),
     getKeyBindings: async () => keys.getKeyView(),
     onKeyBindings: (l) => keys.subscribeKeys(l),
     addKey: async (action, key) => {
@@ -170,6 +173,7 @@ async function mount(
     apiSaved,
     quickSaved,
     discoverySaved,
+    follow,
     getMapping: () => mapping,
     keys,
   };
@@ -979,8 +983,11 @@ describe('Network', () => {
       followable: false,
       followNote: 'Cannot be followed: sharing is off, or it is an older version',
     };
-    async function openPeers(peers: Partial<PeersView>) {
-      const m = await openNetwork({}, { peers });
+    async function openPeers(
+      peers: Partial<PeersView>,
+      startFollowing?: PreferencesBridge['startFollowing'],
+    ) {
+      const m = await openNetwork({}, { peers, startFollowing });
       await openTab('Peers');
       return m;
     }
@@ -1028,6 +1035,157 @@ describe('Network', () => {
         await act(async () => share().click());
         expect(discoverySaved).toEqual([{ sharing: false }]);
         expect(share().checked).toBe(false);
+      });
+    });
+
+    describe('following a Peer', () => {
+      const followButton = (name: string) =>
+        host.querySelector<HTMLElement>(`[aria-label="Follow ${name}"]`);
+      const tokenField = (name: string) =>
+        host.querySelector<HTMLInputElement>(`[aria-label="Access token for ${name}"]`);
+      const withToken = () =>
+        host.querySelector<HTMLElement>('[aria-label="Follow with this token"]')!;
+      const status = () => host.querySelector('[data-testid="following-status"]');
+      const result = (...answers: Awaited<ReturnType<PreferencesBridge['startFollowing']>>[]) => {
+        let n = 0;
+        return async () => answers[Math.min(n++, answers.length - 1)];
+      };
+
+      it('offers Follow only on a Peer that can be followed', async () => {
+        await openPeers({ peers: [FOH, STAGE] });
+        expect(followButton('FOH-Mac')).not.toBeNull();
+        expect(followButton('Stage-PC')).toBeNull();
+      });
+
+      it('follows with no token the first time, leaving main to use the one it has saved', async () => {
+        const { follow } = await openPeers({ peers: [FOH] });
+        await act(async () => followButton('FOH-Mac')!.click());
+        expect(follow.starts).toEqual([{ id: 'a' }]);
+        expect(status()!.textContent).toContain('Following FOH Mac');
+        expect(host.querySelector('[aria-label^="Access token for"]')).toBeNull();
+      });
+
+      it('asks for the Master’s token when it needs one, and follows with it', async () => {
+        const starts: Array<{ id: string; token?: string }> = [];
+        const answers = result(
+          { ok: false, needsToken: true, message: 'It needs the access token' },
+          { ok: true },
+        );
+        await openPeers({ peers: [FOH] }, async (request) => {
+          starts.push(request);
+          return answers();
+        });
+        await act(async () => followButton('FOH-Mac')!.click());
+        expect(tokenField('FOH-Mac')).not.toBeNull();
+        expect(tokenField('FOH-Mac')!.type).toBe('password');
+        expect(main()).toContain('It needs the access token');
+        await setValue(tokenField('FOH-Mac')!, 'abc');
+        await act(async () => withToken().click());
+        expect(starts).toEqual([{ id: 'a' }, { id: 'a', token: 'abc' }]);
+        expect(tokenField('FOH-Mac')).toBeNull();
+      });
+
+      it('asks again, with the Master’s reason, when the token is not accepted', async () => {
+        const answers = result(
+          { ok: false, needsToken: true, message: 'It needs the access token' },
+          { ok: false, needsToken: true, message: 'The access token was not accepted' },
+        );
+        await openPeers({ peers: [FOH] }, async () => answers());
+        await act(async () => followButton('FOH-Mac')!.click());
+        await setValue(tokenField('FOH-Mac')!, 'nope');
+        await act(async () => withToken().click());
+        expect(tokenField('FOH-Mac')).not.toBeNull();
+        expect(tokenField('FOH-Mac')!.value).toBe('');
+        expect(main()).toContain('The access token was not accepted');
+      });
+
+      it('can give up on the token', async () => {
+        const answers = result({
+          ok: false,
+          needsToken: true,
+          message: 'It needs the access token',
+        });
+        await openPeers({ peers: [FOH] }, async () => answers());
+        await act(async () => followButton('FOH-Mac')!.click());
+        await act(async () => button('Cancel').click());
+        expect(tokenField('FOH-Mac')).toBeNull();
+      });
+
+      it('says why plainly when it cannot follow and no token would help', async () => {
+        const answers = result({
+          ok: false,
+          message: 'That NeoPrompter is not on the network any more',
+        });
+        await openPeers({ peers: [FOH] }, async () => answers());
+        await act(async () => followButton('FOH-Mac')!.click());
+        expect(tokenField('FOH-Mac')).toBeNull();
+        expect(host.querySelector('[role="alert"]')!.textContent).toContain(
+          'not on the network any more',
+        );
+      });
+
+      it('says whom it follows, and stops on request', async () => {
+        const { follow } = await openPeers({ peers: [FOH] });
+        expect(status()).toBeNull();
+        act(() =>
+          follow.push({ status: 'following', master: { id: 'a', name: 'FOH-Mac' }, reason: null }),
+        );
+        expect(status()!.textContent).toContain('Following FOH-Mac');
+        await act(async () => button('Stop following').click());
+        expect(follow.stops).toBe(1);
+        expect(status()).toBeNull();
+      });
+
+      it('offers Dismiss, not Stop following, for a Master that refused it', async () => {
+        const { follow } = await openPeers({ peers: [FOH] });
+        act(() =>
+          follow.push({
+            status: 'refused',
+            master: { id: 'a', name: 'FOH-Mac' },
+            reason: 'The access token was not accepted',
+          }),
+        );
+        expect(button('Dismiss')).toBeDefined();
+        expect(button('Stop following')).toBeUndefined();
+        await act(async () => button('Dismiss').click());
+        expect(follow.stops).toBe(1);
+      });
+
+      it('still offers Follow on a Peer that refused it, so a new token can be tried', async () => {
+        const { follow } = await openPeers({ peers: [FOH] });
+        act(() =>
+          follow.push({ status: 'refused', master: { id: 'a', name: 'FOH-Mac' }, reason: 'x' }),
+        );
+        expect(followButton('FOH-Mac')).not.toBeNull();
+      });
+
+      it('says in the row that the Peer is the one followed, instead of offering Follow', async () => {
+        const { follow } = await openPeers({
+          peers: [FOH, { ...FOH, id: 'c', name: 'Lobby-Mac' }],
+        });
+        act(() =>
+          follow.push({ status: 'following', master: { id: 'a', name: 'FOH-Mac' }, reason: null }),
+        );
+        const rows = Array.from(host.querySelectorAll('[data-peer]'), (r) => r.textContent);
+        expect(rows[0]).toContain('You are following this one');
+        expect(followButton('FOH-Mac')).toBeNull();
+        expect(followButton('Lobby-Mac')).not.toBeNull();
+      });
+
+      it.each([
+        ['connecting', null, 'Connecting to FOH-Mac'],
+        ['lost', 'No word from FOH-Mac', 'Lost FOH-Mac'],
+        ['lost', 'Looking for FOH-Mac', 'Looking for FOH-Mac'],
+        ['refused', 'The access token was not accepted', 'The access token was not accepted'],
+      ] as const)('says how it is going when %s', async (state, reason, text) => {
+        const { follow } = await openPeers({ peers: [FOH] });
+        act(() => follow.push({ status: state, master: { id: 'a', name: 'FOH-Mac' }, reason }));
+        expect(status()!.textContent).toContain(text);
+      });
+
+      it('says sharing is off until it stops following', async () => {
+        await openPeers({ canShare: false, followingAnother: true });
+        expect(main()).toContain('Stop following first');
       });
     });
 

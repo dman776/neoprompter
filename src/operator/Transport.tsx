@@ -41,16 +41,25 @@ export function Transport({
   state,
   dispatch,
   lock,
+  held = false,
 }: {
   state: CoreState;
   dispatch: (command: Command) => void;
+  /** Following a Master: the keys, the direction and the Script lock are its, so they are shown but inactive. The text size stays the Operator's. */
+  held?: boolean;
   /** The Script lock, shown here when the right-hand column is collapsed. */
   lock?: ReactNode;
 }) {
   return (
-    <div className="np-panel run-transport" data-testid="transport">
-      <DirectionIndicator state={state} />
-      <div className="run-keys">
+    <div
+      className="np-panel run-transport"
+      data-testid="transport"
+      data-held={held ? 'true' : undefined}
+    >
+      <div inert={held} className="run-held">
+        <DirectionIndicator state={state} />
+      </div>
+      <div className="run-keys" inert={held}>
         <Key
           icon={<TopIcon />}
           caption="Top"
@@ -117,7 +126,9 @@ export function Transport({
         </div>
         <small>Text size</small>
       </div>
-      {lock}
+      <div inert={held} className="run-held">
+        {lock}
+      </div>
     </div>
   );
 }

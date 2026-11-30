@@ -58,7 +58,8 @@ export function useKeyBindings(state: CoreState, bridge: CoreBridge) {
   useEffect(() => {
     const find = (e: KeyboardEvent) => {
       const { state, table } = latest.current;
-      if (state.unlocked || isTyping(e.target)) return null;
+      // Following: the keys would move the Master's Script, so they do nothing.
+      if (state.unlocked || state.following || isTyping(e.target)) return null;
       const chord = chordFromEvent(e);
       if (!chord) return null;
       const target = e.target as HTMLElement | null;

@@ -8,7 +8,7 @@ import type { QuickMessage } from '../api/producer';
 import type { WatchedFolderView } from '../watched-folder';
 import type { UpdateView } from '../updates';
 import type { DiscoveryChange, PeersView } from '../discovery';
-import type { FollowClientView } from '../follow';
+import type { FollowClientView, FollowStartResult } from '../follow';
 import type {
   ActionId,
   AddKeyResult,
@@ -34,10 +34,7 @@ const api = {
     ipcRenderer.invoke(IPC.outputSetWindowed, windowed),
   getApiView: (): Promise<ApiView> => ipcRenderer.invoke(IPC.apiGet),
   getPeersView: (): Promise<PeersView> => ipcRenderer.invoke(IPC.peersGet),
-  startFollowing: (request: {
-    id: string;
-    token?: string;
-  }): Promise<{ ok: boolean; view?: FollowClientView; needsToken?: boolean; message?: string }> =>
+  startFollowing: (request: { id: string; token?: string }): Promise<FollowStartResult> =>
     ipcRenderer.invoke(IPC.followStart, request),
   stopFollowing: (): Promise<FollowClientView> => ipcRenderer.invoke(IPC.followStop),
   getFollowView: (): Promise<FollowClientView> => ipcRenderer.invoke(IPC.followGet),
