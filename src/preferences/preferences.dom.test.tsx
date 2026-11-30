@@ -1022,6 +1022,33 @@ describe('Network', () => {
         expect(main()).toContain('Set an access token in Connection first');
       });
 
+      it('says the Companion API is not running, and why, instead of asking for a token that is set', async () => {
+        const m = await openNetwork(
+          {},
+          {
+            api: {
+              token: 'abc',
+              running: false,
+              error: 'Port 4780 is already in use by another program.',
+            },
+            peers: { canShare: false },
+          },
+        );
+        await openTab('Peers');
+        expect(m).toBeDefined();
+        expect(main()).toContain('The Companion API is not running');
+        expect(main()).toContain('Port 4780 is already in use by another program.');
+        expect(main()).not.toContain('Set an access token in Connection first');
+        expect(share().disabled).toBe(true);
+      });
+
+      it('still asks for a token when there is none and the API runs', async () => {
+        await openNetwork({}, { api: { token: '', running: true }, peers: { canShare: false } });
+        await openTab('Peers');
+        expect(main()).toContain('Set an access token in Connection first');
+        expect(main()).not.toContain('Companion API is not running');
+      });
+
       it('can be switched on once a token is set', async () => {
         const { discoverySaved } = await openPeers({ canShare: true });
         expect(share().disabled).toBe(false);

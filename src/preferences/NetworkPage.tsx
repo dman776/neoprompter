@@ -221,6 +221,7 @@ function Peers({
   onSaved: (view: PeersView) => void;
   bridge: PageProps['bridge'];
 }) {
+  const api = useApiView(bridge);
   const [name, setName] = useState(view.name);
   useEffect(() => setName(view.name), [view.name]);
   const save = (change: DiscoveryChange) => void bridge.setDiscoverySettings(change).then(onSaved);
@@ -268,7 +269,10 @@ function Peers({
             ? "Another NeoPrompter on this network can show this one's Script and follow its reading position. They need the access token."
             : view.followingAnother
               ? 'Stop following first.'
-              : 'Set an access token in Connection first.'
+              : api && !api.running
+                ? // Nothing can be shared while the API is down, whatever the token is.
+                  `The Companion API is not running, so there is nothing to share. ${api.error ?? 'See Connection.'}`
+                : 'Set an access token in Connection first.'
         }
       >
         <label>
