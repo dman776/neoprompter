@@ -1,13 +1,12 @@
-import { Fragment, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ApiView } from '../api';
 import type { QuickMessage } from '../api/producer';
-import type { DiscoveryChange, PeerView, PeersView } from '../discovery';
-import type { FollowClientView } from '../follow';
+import type { DiscoveryChange, PeersView } from '../discovery';
 // A value, so it comes from settings.ts: the discovery index reaches Node's http, which a
 // renderer cannot bundle.
 import { MAX_COMPUTER_NAME } from '../discovery/settings';
 import { NOTIFICATION_PALETTE, type NotificationColor } from '../core';
-import { useApiView, useFollowView, usePeersView } from '../operator/useCoreState';
+import { useApiView, usePeersView } from '../operator/useCoreState';
 import { Button } from '../operator/ui/Button';
 import { Row } from './controls';
 import type { PageProps } from './categories';
@@ -202,17 +201,6 @@ export function QuickMessagesTab({ bridge }: PageProps) {
   );
 }
 
-/** How following is going, in plain words, for the Peers tab. */
-function followText(view: FollowClientView): string {
-  const name = view.master?.name ?? 'it';
-  if (view.status === 'connecting') return `Connecting to ${name}…`;
-  if (view.status === 'following') return `Following ${name}`;
-  if (view.status === 'refused') return `Can't follow ${name}: ${view.reason ?? 'it was refused'}`;
-  return (view.reason ?? '').startsWith('Looking for')
-    ? (view.reason as string)
-    : `Lost ${name}, looking for it`;
-}
-
 /** Peer discovery: the switch, this computer's name, and the other NeoPrompters found. */
 export function PeersTab({ bridge }: PageProps) {
   const polled = usePeersView(bridge);
@@ -233,23 +221,6 @@ function Peers({
   onSaved: (view: PeersView) => void;
   bridge: PageProps['bridge'];
 }) {
-  const follow = useFollowView(bridge);
-  /** The Peer whose token is being asked for, and why (null for the first ask). */
-  const [asking, setAsking] = useState<{ id: string; message: string | null } | null>(null);
-  const [token, setToken] = useState('');
-  /** Why following could not start, when a token would not help. */
-  const [problem, setProblem] = useState<string | null>(null);
-  const start = async (peer: PeerView, given?: string) => {
-    setProblem(null);
-    const answer = await bridge.startFollowing(
-      given ? { id: peer.id, token: given } : { id: peer.id },
-    );
-    setToken('');
-    if (answer.ok) return setAsking(null);
-    if (answer.needsToken) return setAsking({ id: peer.id, message: answer.message ?? null });
-    setAsking(null);
-    setProblem(answer.message ?? 'It could not be followed');
-  };
   const [name, setName] = useState(view.name);
   useEffect(() => setName(view.name), [view.name]);
   const save = (change: DiscoveryChange) => void bridge.setDiscoverySettings(change).then(onSaved);
@@ -319,19 +290,6 @@ function Peers({
         </p>
       )}
       <p className="pf-status">This computer: {view.self}</p>
-      {follow.status !== 'idle' && follow.master && (
-        <p className="pf-status" role="status" data-testid="following-status">
-          {followText(follow)}{' '}
-          <Button onClick={() => void bridge.stopFollowing()}>
-            {follow.status === 'refused' ? 'Dismiss' : 'Stop following'}
-          </Button>
-        </p>
-      )}
-      {problem && (
-        <p className="pf-notice" role="alert">
-          {problem}
-        </p>
-      )}
       {view.error && (
         <p className="pf-notice" role="status">
           Couldn't search the network: {view.error}
@@ -346,52 +304,13 @@ function Peers({
       ) : (
         <ul className="pf-peers">
           {view.peers.map((peer) => (
-            <Fragment key={peer.id}>
-              <li data-peer>
-                <b>{peer.name}</b>
-                <small>{peer.followNote}</small>
-                <code>{peer.address}</code>
-                <span>{peer.version}</span>
-                {peer.auth ? <Padlock /> : <span />}
-                {follow.master?.id === peer.id &&
-                follow.status !== 'idle' &&
-                follow.status !== 'refused' ? (
-                  <small>You are following this one</small>
-                ) : peer.followable ? (
-                  <Button aria-label={`Follow ${peer.name}`} onClick={() => void start(peer)}>
-                    Follow
-                  </Button>
-                ) : (
-                  <span />
-                )}
-              </li>
-              {asking?.id === peer.id && (
-                <li className="pf-peer-ask">
-                  <label>
-                    Access token for {peer.name}
-                    <input
-                      type="password"
-                      autoComplete="off"
-                      aria-label={`Access token for ${peer.name}`}
-                      value={token}
-                      onChange={(e) => setToken(e.target.value)}
-                      onKeyDown={(e) =>
-                        e.key === 'Enter' && token.trim() && void start(peer, token.trim())
-                      }
-                    />
-                  </label>
-                  <Button
-                    aria-label="Follow with this token"
-                    disabled={!token.trim()}
-                    onClick={() => void start(peer, token.trim())}
-                  >
-                    Follow
-                  </Button>
-                  <Button onClick={() => setAsking(null)}>Cancel</Button>
-                  {asking.message && <small role="status">{asking.message}</small>}
-                </li>
-              )}
-            </Fragment>
+            <li key={peer.id} data-peer>
+              <b>{peer.name}</b>
+              <small>{peer.followNote}</small>
+              <code>{peer.address}</code>
+              <span>{peer.version}</span>
+              {peer.auth ? <Padlock /> : <span />}
+            </li>
           ))}
         </ul>
       )}

@@ -35,7 +35,7 @@ export function FollowPill({
       data-testid="follow-pill"
       data-status={view.status}
       role="status"
-      title={`The transport, the speed and scrolling are ${name}'s while you follow it.`}
+      title={`${text}. The transport, the speed and scrolling are ${name}'s while you follow it.`}
     >
       <span>{text}</span>
       <button type="button" onClick={onStop}>

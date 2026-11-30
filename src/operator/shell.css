@@ -52,6 +52,8 @@
   justify-content: flex-end;
   align-items: center;
   gap: 10px;
+  /* Let a long note shrink with an ellipsis, not run left over the mode switch. */
+  min-width: 0;
 }
 
 /* Square header buttons (theme, right column); lit in the accent when "on". */
@@ -169,12 +171,15 @@
   align-items: center;
   gap: 8px;
   max-width: 420px;
+  min-width: 0;
+  flex: 0 1 auto;
   padding: 3px 4px 3px 10px;
   border: 1px solid var(--accent, #4aa3ff);
   border-radius: 999px;
   font-size: 12px;
 }
 .follow-pill > span {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

@@ -47,6 +47,9 @@ export interface CoreBridge {
   skipUpdate?(): Promise<UpdateView>;
   openUpdatePage?(): void;
   /** Whether this NeoPrompter follows a Master, and how it is going. Absent in a bridge that has none. */
+  /** The Peers on the network, for the Masters panel. Absent in a bridge that has none. */
+  getPeersView?(): Promise<PeersView>;
+  startFollowing?(request: { id: string; token?: string }): Promise<FollowStartResult>;
   getFollowView?(): Promise<FollowClientView>;
   onFollowView?(listener: (view: FollowClientView) => void): void;
   stopFollowing?(): Promise<FollowClientView>;
@@ -148,8 +151,9 @@ export function useFollowView(bridge: CoreBridge): FollowClientView {
 }
 
 /** The Peers on the network and this computer's name, kept fresh while the list is open. */
-export function usePeersView(bridge: PreferencesBridge): PeersView | null {
-  return usePolled(bridge.getPeersView, PEERS_POLL_MS);
+export function usePeersView(bridge: CoreBridge): PeersView | null {
+  const ask = useCallback(() => bridge.getPeersView?.() ?? Promise.resolve(null), [bridge]);
+  return usePolled(ask, PEERS_POLL_MS);
 }
 
 /** The Producer page's view (listening or not), kept fresh for the status panel. */
