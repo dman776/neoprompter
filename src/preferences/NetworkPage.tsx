@@ -262,6 +262,25 @@ function Peers({
           onKeyDown={(e) => e.key === 'Enter' && commitName()}
         />
       </Row>
+      <Row
+        title="Let other NeoPrompters follow this one"
+        help={
+          view.canShare
+            ? "Another NeoPrompter on this network can show this one's Script and follow its reading position. They need the access token."
+            : 'Set an access token in Connection first.'
+        }
+      >
+        <label>
+          <input
+            type="checkbox"
+            aria-label="Let other NeoPrompters follow this one"
+            checked={view.sharing}
+            disabled={!view.canShare}
+            onChange={(e) => save({ sharing: e.target.checked })}
+          />{' '}
+          On
+        </label>
+      </Row>
       <p className="pf-status">This computer: {view.self}</p>
       {view.error && (
         <p className="pf-notice" role="status">
@@ -279,6 +298,7 @@ function Peers({
           {view.peers.map((peer) => (
             <li key={peer.id} data-peer>
               <b>{peer.name}</b>
+              <small>{peer.followNote}</small>
               <code>{peer.address}</code>
               <span>{peer.version}</span>
               {peer.auth && <Padlock />}

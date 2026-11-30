@@ -465,7 +465,7 @@ app.whenReady().then(() => {
   const discovery = createDiscovery({
     transport: createBonjourTransport({ hostname: computerName }),
     clock: systemClock,
-    id: randomUUID(),
+    newId: randomUUID,
     defaultName: computerName,
     version: app.getVersion(),
     store: createFileDiscoverySettingsStore(

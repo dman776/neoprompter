@@ -14,8 +14,16 @@ function toPeer(service: Service): SeenPeer | null {
     port: service.port,
     version: typeof txt.version === 'string' ? txt.version : '',
     auth: txt.auth === '1',
+    follow: followFrom(txt.follow),
     addresses: service.addresses ?? [],
   };
+}
+
+/** The version of following a Peer announced, or null when it announced none. */
+function followFrom(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isInteger(value) && value > 0) return value;
+  if (typeof value === 'string' && /^[1-9]\d*$/.test(value)) return Number(value);
+  return null;
 }
 
 /** A name safe to use as a `.local` host name. */
@@ -49,7 +57,13 @@ export function createBonjourTransport(deps: { hostname: string }): DiscoveryTra
         type: SERVICE_TYPE,
         port: a.port,
         host: hostFor(deps.hostname),
-        txt: { id: a.id, name: a.name, version: a.version, auth: a.auth ? '1' : '0' },
+        txt: {
+          id: a.id,
+          name: a.name,
+          version: a.version,
+          auth: a.auth ? '1' : '0',
+          ...(a.follow !== null && { follow: String(a.follow) }),
+        },
       });
     },
     withdraw: unpublish,

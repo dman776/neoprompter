@@ -51,6 +51,8 @@ const basePeers: DiscoveryView = {
   self: 'Booth-Mac',
   defaultName: 'Booth-Mac',
   error: null,
+  sharing: false,
+  canShare: false,
   peers: [],
 };
 const ACTIONS = ['none', 'playPause', 'jumpBack', 'jumpForward', 'returnToPlayStart'];
@@ -961,6 +963,8 @@ describe('Network', () => {
       address: '192.168.1.20',
       version: '0.4.3',
       auth: false,
+      followable: true,
+      followNote: 'Can be followed',
     };
     const STAGE = {
       id: 'b',
@@ -968,6 +972,8 @@ describe('Network', () => {
       address: '192.168.1.31',
       version: '0.4.2',
       auth: true,
+      followable: false,
+      followNote: 'Cannot be followed: sharing is off, or it is an older version',
     };
     async function openPeers(peers: Partial<DiscoveryView>) {
       const m = await openNetwork({}, { peers });
@@ -993,6 +999,39 @@ describe('Network', () => {
       expect(rows[0]).toContain('FOH-Mac');
       expect(rows[0]).toContain('192.168.1.20');
       expect(rows[0]).toContain('0.4.3');
+    });
+
+    describe('sharing', () => {
+      const share = () => field('Let other NeoPrompters follow this one');
+
+      it('is off, and cannot be switched on, with the reason, while no token is set', async () => {
+        await openPeers({ canShare: false });
+        expect(share().checked).toBe(false);
+        expect(share().disabled).toBe(true);
+        expect(main()).toContain('Set an access token in Connection first');
+      });
+
+      it('can be switched on once a token is set', async () => {
+        const { discoverySaved } = await openPeers({ canShare: true });
+        expect(share().disabled).toBe(false);
+        await act(async () => share().click());
+        expect(discoverySaved).toEqual([{ sharing: true }]);
+        expect(share().checked).toBe(true);
+      });
+
+      it('can be switched off again', async () => {
+        const { discoverySaved } = await openPeers({ canShare: true, sharing: true });
+        await act(async () => share().click());
+        expect(discoverySaved).toEqual([{ sharing: false }]);
+        expect(share().checked).toBe(false);
+      });
+    });
+
+    it('says in each row whether the Peer can be followed, and why not', async () => {
+      await openPeers({ peers: [FOH, STAGE] });
+      const rows = Array.from(host.querySelectorAll('[data-peer]'), (r) => r.textContent);
+      expect(rows[0]).toContain('Can be followed');
+      expect(rows[1]).toContain('Cannot be followed: sharing is off');
     });
 
     describe('when the network cannot be searched', () => {

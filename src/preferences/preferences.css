@@ -402,7 +402,7 @@
 }
 .pf-peers li {
   display: grid;
-  grid-template-columns: 1fr auto auto 18px;
+  grid-template-columns: 1fr auto auto auto 18px;
   gap: 12px;
   align-items: center;
   padding: 6px 0;
