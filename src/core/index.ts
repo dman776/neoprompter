@@ -7,6 +7,7 @@ export type {
   Command,
   CoreState,
   Direction,
+  FollowState,
   FollowView,
   LibraryEntry,
   Mode,

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createCore } from './core';
 import { createFakeClock } from './clock';
 import { createMemorySessionStore } from './session';
-import type { ScriptLine } from './types';
+import type { Command, ScriptLine } from './types';
 
 function setup(lines: ScriptLine[] = ['alpha', 'beta', 'gamma', 'delta']) {
   const env = { clock: createFakeClock(), sessionStore: createMemorySessionStore() };
@@ -195,5 +195,82 @@ describe('the live fix', () => {
     core.dispatch({ type: 'setMode', mode: 'edit' });
     core.dispatch({ type: 'loadScript', id: core.getState().library[0].id });
     expect(lines(core)).toEqual(['a', 'B']);
+  });
+});
+
+describe('the lock while following another NeoPrompter', () => {
+  function following() {
+    const { core } = setup();
+    core.dispatch({ type: 'saveScript', name: 'S', text: 'a\nb' });
+    const id = core.getState().library[0].id;
+    core.dispatch({
+      type: 'startFollowing',
+      name: 'FOH Mac',
+      script: { name: 'Sermon', lines: ['One', 'Two', 'Three', 'Four'] },
+    });
+    return { core, id };
+  }
+
+  /** Everything that moves the Script, plays it, or changes what is read or kept. */
+  const BLOCKED = (id: string): Command[] => [
+    { type: 'play' },
+    { type: 'play', direction: 'reverse' },
+    { type: 'pause' },
+    { type: 'setDirection', direction: 'reverse' },
+    { type: 'setSpeed', level: 8 },
+    { type: 'nudgeSpeed', direction: 1, big: true },
+    { type: 'adjustSpeed', levels: 2 },
+    { type: 'setRing', deflection: 1 },
+    { type: 'scrollBy', lines: 3 },
+    { type: 'setProgress', progress: 0.5 },
+    { type: 'jumpBack' },
+    { type: 'jumpForward' },
+    { type: 'returnToPlayStart' },
+    { type: 'saveScript', name: 'T', text: 'x' },
+    { type: 'loadScript', id },
+    { type: 'renameScript', id, name: 'Other' },
+    { type: 'deleteScript', id },
+    { type: 'newScript' },
+    { type: 'duplicateScript', id },
+    { type: 'editLine', line: 0, text: 'changed' },
+    { type: 'setScriptLines', lines: ['x'] },
+    { type: 'cutLines', from: 0, count: 1 },
+    { type: 'colorRange', line: 0, start: 0, end: 3, color: '#ff0000' },
+    { type: 'setMode', mode: 'edit' },
+    { type: 'setUnlocked', unlocked: true },
+    { type: 'liveFix', line: 0, text: 'fixed' },
+  ];
+
+  it.each(BLOCKED('1').map((command, i) => [`${command.type} (${i + 1})`, i] as const))(
+    'rejects %s',
+    (_name, index) => {
+      const { core, id } = following();
+      const before = core.getState();
+      core.dispatch(BLOCKED(id)[index]);
+      expect(core.getState()).toEqual(before);
+    },
+  );
+
+  it('still lets the Operator change how it looks and what the Output shows', () => {
+    const { core } = following();
+    core.dispatch({ type: 'setAppearance', changes: { fontSize: 90 } });
+    expect(core.getState().appearance.fontSize).toBe(90);
+    core.dispatch({ type: 'toggleMirror' });
+    core.dispatch({ type: 'setTheme', theme: 'light' });
+    expect(core.getState().theme).toBe('light');
+    core.dispatch({ type: 'setOutput', on: true });
+    expect(core.getState().outputOn).toBe(true);
+    core.dispatch({ type: 'setViewport', lines: 7 });
+    expect(core.getState().viewportLines).toBe(7);
+    core.dispatch({ type: 'notify', text: 'Wrap up' });
+    expect(core.getState().notifications).toHaveLength(1);
+  });
+
+  it('opens the Run mode lock again when following stops, and Edit mode is allowed again', () => {
+    const { core } = following();
+    core.dispatch({ type: 'stopFollowing' });
+    core.dispatch({ type: 'setMode', mode: 'edit' });
+    core.dispatch({ type: 'editLine', line: 0, text: 'mine again' });
+    expect(core.getState().script.lines[0]).toBe('mine again');
   });
 });
