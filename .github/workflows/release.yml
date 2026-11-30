@@ -47,6 +47,12 @@ jobs:
             command: npm run dist:mac
             check: node scripts/check-installers.mjs mac
             files: release/*.dmg
+          # The same app on Electron 43 for macOS 12 (electron-builder.monterey.yml).
+          - name: macOS Monterey
+            os: macos-latest
+            command: npm run dist:mac-monterey
+            check: node scripts/check-installers.mjs monterey
+            files: release/*.dmg
           # Windows is switched off for now; uncomment to bring it back.
           # - name: Windows
           #   os: windows-latest
