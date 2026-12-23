@@ -73,6 +73,20 @@ describe('script library', () => {
     expect(state.script.name).toBe('A');
   });
 
+  it('deletes several Scripts at once, ignoring unknown ids, and persists the result', () => {
+    const storage = createMemoryLibraryStorage();
+    const { core } = setup(storage);
+    for (const n of ['A', 'B', 'C']) core.dispatch({ type: 'saveScript', name: n, text: n });
+    const [a, b, c] = core.getState().library;
+    core.dispatch({ type: 'loadScript', id: a.id });
+    core.dispatch({ type: 'deleteScripts', ids: [a.id, c.id, 'nope'] });
+    const state = core.getState();
+    expect(state.library.map((s) => s.id)).toEqual([b.id]);
+    expect(state.loadedScriptId).toBeNull();
+    expect(state.script.name).toBe('A');
+    expect(storage.readAll().map((s) => s.id)).toEqual([b.id]);
+  });
+
   it('persists through storage and gives new Scripts unique ids after reload', () => {
     const storage = createMemoryLibraryStorage();
     const first = setup(storage).core;

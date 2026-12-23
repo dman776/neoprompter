@@ -103,6 +103,8 @@ export type Command =
   | { type: 'loadScript'; id: string }
   | { type: 'renameScript'; id: string; name: string }
   | { type: 'deleteScript'; id: string }
+  /** Delete several library Scripts at once; ids not in the library are ignored. */
+  | { type: 'deleteScripts'; ids: string[] }
   /** Create an empty Script in the library and load it. */
   | { type: 'newScript' }
   /** Save a copy of a library Script under a new name ("<name> copy"); the copy is not loaded. */

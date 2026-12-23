@@ -229,7 +229,7 @@ export function createCore(options: CoreOptions = {}): Core {
   /**
    * Run mode locks everything that changes what the Talent reads (ADR 0003): editing the loaded
    * Script (editLine, setScriptLines, cutLines, colorRange) and the whole library (saveScript,
-   * newScript, duplicateScript, loadScript, renameScript, deleteScript), because loading,
+   * newScript, duplicateScript, loadScript, renameScript, deleteScript, deleteScripts), because loading,
    * renaming or deleting replaces or detaches the live Script and any library change could be
    * a step towards one. Unlocking allows only `liveFix`, one paragraph's text. Mode switches,
    * transport, appearance and Notifications are not Script changes and stay open.
@@ -577,6 +577,15 @@ export function createCore(options: CoreOptions = {}): Core {
           storage.writeAll(stored);
           if (loadedScriptId === command.id) loadedScriptId = null;
           break;
+        case 'deleteScripts': {
+          if (locked()) return;
+          const gone = new Set(command.ids);
+          if (!stored.some((s) => gone.has(s.id))) return;
+          stored = stored.filter((s) => !gone.has(s.id));
+          storage.writeAll(stored);
+          if (loadedScriptId !== null && gone.has(loadedScriptId)) loadedScriptId = null;
+          break;
+        }
         case 'editLine': {
           if (locked()) return;
           const old = script.lines[command.line];

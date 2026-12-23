@@ -10,6 +10,7 @@ import {
   RenameIcon,
   ScriptIcon,
   SearchIcon,
+  SelectIcon,
   TrashIcon,
   WatchedFolderIcon,
 } from './ui/icons';
@@ -88,6 +89,9 @@ export function Library({ library, loadedId, dispatch }: LibraryProps) {
   const [name, setName] = useState('');
   const [deleting, setDeleting] = useState(false);
   const [infoFor, setInfoFor] = useState<string | null>(null);
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [bulkDeleting, setBulkDeleting] = useState(false);
 
   const loaded = library.find((s) => s.id === loadedId);
   const needle = query.trim().toLowerCase();
@@ -104,6 +108,28 @@ export function Library({ library, loadedId, dispatch }: LibraryProps) {
     if (renaming && next) dispatch({ type: 'renameScript', id: renaming, name: next });
     setRenaming(null);
   };
+  const stopSelecting = () => {
+    setSelecting(false);
+    setSelected(new Set());
+    setBulkDeleting(false);
+  };
+  const toggleSelecting = () => {
+    if (selecting) return stopSelecting();
+    setRenaming(null);
+    setDeleting(false);
+    setSelecting(true);
+  };
+  const toggle = (id: string) => {
+    setBulkDeleting(false);
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  };
+  // Only Scripts that still exist count, so a Script deleted elsewhere never inflates the number.
+  const chosen = library.filter((s) => selected.has(s.id));
+  const allShownChosen = shown.length > 0 && shown.every((s) => selected.has(s.id));
   const load = (id: string) => dispatch({ type: 'loadScript', id });
 
   return (
@@ -137,7 +163,7 @@ export function Library({ library, loadedId, dispatch }: LibraryProps) {
           variant="ghost"
           aria-label="Rename"
           title="Rename"
-          disabled={!loaded}
+          disabled={!loaded || selecting}
           onClick={startRename}
         >
           <RenameIcon />
@@ -147,7 +173,7 @@ export function Library({ library, loadedId, dispatch }: LibraryProps) {
           variant="ghost"
           aria-label="Delete"
           title="Delete"
-          disabled={!loaded}
+          disabled={!loaded || selecting}
           lit={deleting}
           onClick={() => {
             setRenaming(null);
@@ -155,6 +181,18 @@ export function Library({ library, loadedId, dispatch }: LibraryProps) {
           }}
         >
           <TrashIcon />
+        </Button>
+        <Button
+          square
+          variant="ghost"
+          aria-label="Select Scripts"
+          title="Select Scripts"
+          aria-pressed={selecting}
+          disabled={library.length === 0}
+          lit={selecting}
+          onClick={toggleSelecting}
+        >
+          <SelectIcon />
         </Button>
         <label className="lib-search">
           <SearchIcon />
@@ -167,6 +205,48 @@ export function Library({ library, loadedId, dispatch }: LibraryProps) {
           />
         </label>
       </div>
+      {selecting && (
+        <div className="lib-bulk" role="group" aria-label="Selected Scripts">
+          <span>{chosen.length} selected</span>
+          <Button
+            variant="ghost"
+            onClick={() =>
+              setSelected(allShownChosen ? new Set() : new Set(shown.map((s) => s.id)))
+            }
+          >
+            {allShownChosen ? 'Select none' : 'Select all'}
+          </Button>
+          <Button
+            disabled={chosen.length === 0}
+            onClick={() => setBulkDeleting(true)}
+            aria-label="Delete selected"
+          >
+            Delete
+          </Button>
+          <Button variant="ghost" onClick={stopSelecting}>
+            Done
+          </Button>
+          {bulkDeleting && chosen.length > 0 && (
+            <div className="lib-confirm-inline" role="group" aria-label="Delete selected Scripts">
+              <span>
+                Delete {chosen.length} {chosen.length === 1 ? 'Script' : 'Scripts'}? This cannot be
+                undone.
+              </span>
+              <Button
+                onClick={() => {
+                  dispatch({ type: 'deleteScripts', ids: chosen.map((s) => s.id) });
+                  stopSelecting();
+                }}
+              >
+                Delete {chosen.length} {chosen.length === 1 ? 'Script' : 'Scripts'}
+              </Button>
+              <Button variant="ghost" onClick={() => setBulkDeleting(false)}>
+                Keep
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
       {deleting && loaded && (
         <div className="lib-confirm" role="group" aria-label="Delete this Script">
           <span>
@@ -190,23 +270,40 @@ export function Library({ library, loadedId, dispatch }: LibraryProps) {
           const current = s.id === loadedId;
           const editing = renaming === s.id;
           const watched = s.source?.method === 'watched';
+          const picked = selected.has(s.id);
           return (
             <div key={s.id} className="lib-item">
               <div
                 className="lib-card"
-                aria-current={current ? 'true' : undefined}
+                aria-current={!selecting && current ? 'true' : undefined}
+                aria-pressed={selecting ? picked : undefined}
                 tabIndex={editing ? -1 : 0}
                 role="button"
-                onClick={() => !editing && !current && load(s.id)}
+                onClick={() => {
+                  if (selecting) return toggle(s.id);
+                  if (!editing && !current) load(s.id);
+                }}
                 onKeyDown={(e) => {
-                  if (editing || current) return;
+                  if (editing || (current && !selecting)) return;
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
-                    load(s.id);
+                    if (selecting) toggle(s.id);
+                    else load(s.id);
                   }
                 }}
               >
-                <ScriptIcon />
+                {selecting ? (
+                  <input
+                    type="checkbox"
+                    className="lib-check"
+                    aria-label={`Select ${s.name}`}
+                    checked={picked}
+                    tabIndex={-1}
+                    readOnly
+                  />
+                ) : (
+                  <ScriptIcon />
+                )}
                 <div>
                   {editing ? (
                     <input

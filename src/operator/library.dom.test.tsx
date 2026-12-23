@@ -137,6 +137,39 @@ describe('Edit mode right-hand column', () => {
     expect(core.getState().loadedScriptId).toBeNull();
   });
 
+  it('selects several Scripts and deletes them together after confirming', async () => {
+    const { core } = await mount();
+    await press(labelled('Select Scripts'));
+    await press(library().querySelectorAll('.lib-card')[0]);
+    await press(library().querySelectorAll('.lib-card')[1]);
+    expect(library().textContent).toContain('2 selected');
+    expect(core.getState().library).toHaveLength(2); // selecting never loads or deletes
+    await press(labelled('Delete selected'));
+    expect(names()).toHaveLength(2); // asks first
+    await press(
+      Array.from(library().querySelectorAll('button')).find((b) =>
+        b.textContent?.startsWith('Delete 2 Scripts'),
+      ),
+    );
+    expect(names()).toEqual([]);
+    expect(library().querySelector('.lib-bulk')).toBeNull();
+  });
+
+  it('Select all picks what the search shows, and Done leaves Select mode', async () => {
+    const { core } = await mount();
+    await press(labelled('Select Scripts'));
+    await type(library().querySelector('input[type="search"]')!, 'wed');
+    await press(
+      Array.from(library().querySelectorAll('button')).find((b) => b.textContent === 'Select all'),
+    );
+    expect(library().textContent).toContain('1 selected');
+    await press(
+      Array.from(library().querySelectorAll('button')).find((b) => b.textContent === 'Done'),
+    );
+    expect(library().querySelector('.lib-bulk')).toBeNull();
+    expect(core.getState().library).toHaveLength(2);
+  });
+
   it('disables Duplicate, Rename and Delete while no library Script is loaded', async () => {
     await mount();
     expect((labelled('Duplicate') as HTMLButtonElement).disabled).toBe(true);
