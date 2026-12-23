@@ -202,3 +202,10 @@ export const InfoIcon = () => (
     <path d="M12 11v6M12 7.5v.5" />
   </svg>
 );
+
+export const SelectIcon = () => (
+  <svg {...base}>
+    <rect x="4" y="4" width="16" height="16" rx="2" />
+    <path d="m8.5 12 2.5 2.5 4.5-5" />
+  </svg>
+);

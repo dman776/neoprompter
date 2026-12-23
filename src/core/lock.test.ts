@@ -45,6 +45,7 @@ describe('the Run mode lock', () => {
     core.dispatch({ type: 'duplicateScript', id });
     core.dispatch({ type: 'saveScript', name: 'T', text: 'x' });
     core.dispatch({ type: 'deleteScript', id });
+    core.dispatch({ type: 'deleteScripts', ids: [id] });
     const after = core.getState();
     expect(after.script).toEqual(before.script);
     expect(after.scriptRevision).toBe(before.scriptRevision);
@@ -230,6 +231,7 @@ describe('the lock while following another NeoPrompter', () => {
     { type: 'loadScript', id },
     { type: 'renameScript', id, name: 'Other' },
     { type: 'deleteScript', id },
+    { type: 'deleteScripts', ids: [id] },
     { type: 'newScript' },
     { type: 'duplicateScript', id },
     { type: 'editLine', line: 0, text: 'changed' },
